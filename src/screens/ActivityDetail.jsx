@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { t, tx } from '../i18n.js';
-import { Avatar, FriendsGoing, ErrorState, Icon, Loading, ReportSheet, SampleBadge, Sheet, Stamp, StatusBadge, TopBar, useApp, EmojiBadge, GoogleMap } from '../components.jsx';
+import { Avatar, FriendsGoing, ErrorState, Icon, Loading, ReportSheet, SampleBadge, Sheet, Stamp, StatusBadge, TeamBadge, TopBar, useApp, EmojiBadge, GoogleMap } from '../components.jsx';
+import { PlanInviteSheet } from './PlanInvite.jsx';
 import { fmtPlanCost, fmtPlanDuration, fmtPlanWhen, fmtPlaces, tzLabel, useApi } from '../util.js';
 import { ShareButton } from './Share.jsx';
 import { langName } from './ProfileBits.jsx';
@@ -17,6 +18,7 @@ export default function ActivityDetail({ id, query = {} }) {
   const [report, setReport] = useState(null);
   const [justJoined, setJustJoined] = useState(false);
   const [openConfirm, joinOpenSheet] = useState(false);
+  const [inviteOpen, setInviteOpen] = useState(false);
 
   if (loading && !data) return <><TopBar title="" /><div className="page"><Loading rows={2} /></div></>;
   if (error && !data) return <><TopBar title="" /><div className="page"><ErrorState error={error} onRetry={reload} /></div></>;
@@ -56,7 +58,17 @@ export default function ActivityDetail({ id, query = {} }) {
     e.preventDefault();
     if (await act(() => api.post(`/activities/${a.id}/cancel`, { reason: cancelReason }), tx("Activity cancelled. Participants can see it in the chat."))) setCancelOpen(false);
   };
-  const invitation = (action) => act(() => api.post(`/activities/${a.id}/invitation/${action}`), action === 'accept' ? tx("You’re in! Say hello in the chat.") : tx("Invitation declined."));
+  const invitation = async (action) => {
+    setBusy(true);
+    try {
+      const r = await api.post(`/activities/${a.id}/invitation/${action}`);
+      toast(action !== 'accept' ? tx('Invitation declined.') : r.status === 'pending'
+        ? tx('Thanks! {name} accepts people for this plan, so your request is now with them.', { name: a.organiser.first_name })
+        : tx('You’re in! Say hello in the chat.'));
+      await reload(true); reloadMe().catch(() => {});
+    } catch (x) { toast(x.message, true); await reload(true); } finally { setBusy(false); }
+  };
+  const canInvite = insider && !closed && !a.is_sample;
 
   const posted = isOrg ? tx('Posted by you') : tx('Posted by {name}', { name: a.organiser.first_name });
   const cost = fmtPlanCost(a);
@@ -91,12 +103,18 @@ export default function ActivityDetail({ id, query = {} }) {
             </div>
             <h1 style={{ fontSize: '1.45rem' }}>{a.title}</h1>
             <a href={`#/person/${a.organiser.id}`} className="row small" style={{ textDecoration: 'none', color: 'var(--ink-2)' }}>
-              <Avatar person={a.organiser} size="sm" />{posted}{a.organiser.is_demo && !isOrg && <SampleBadge />}
+              <Avatar person={a.organiser} size="sm" />{posted}{a.organiser.is_demo && !isOrg && <SampleBadge />}{a.organiser.team && <TeamBadge small />}
             </a>
           </div>
         </div>
 
-        {query.created && isOrg && !closed && <div className="notice lime" role="status"><Icon name="check" />{tx('Your plan is published. Share the link so people can join. Requests and messages appear in My Plans.')}</div>}
+        {query.created && isOrg && !closed && (
+          <div className="notice lime stack-sm" role="status">
+            <span className="row" style={{ gap: 8, alignItems: 'flex-start' }}><Icon name="check" />{tx('Your plan is published. Send it to your friends so they can join. Requests and messages appear in My Plans and Chats.')}</span>
+            <button className="btn btn-primary btn-sm" style={{ alignSelf: 'flex-start' }} onClick={() => setInviteOpen(true)}><Icon name="buddies" size={16} />{tx('Invite friends')}</button>
+          </div>
+        )}
+        {a.ended_today && <div className="notice" role="status"><Icon name="clock" />{tx('This plan happened earlier today. It stays in My Plans until the end of the day.')}</div>}
         {((query.created && isOrg) || justJoined) && <InstallSuggestion />}
         {notice && <div className={`notice ${notice[0]}`} role="status"><Icon name={notice[1]} />{notice[2]}</div>}
 
@@ -120,7 +138,12 @@ export default function ActivityDetail({ id, query = {} }) {
         <GoogleMap query={a.meeting_area.split(' / ')[0]} title={tx('Map of {place}', { place: a.meeting_area })} note={insider ? null : tx('Shows the neighbourhood only. The exact meeting point is shared with confirmed participants.')} />
 
         {!insider && !closed && !a.my_status && <p className="small reassure"><Icon name="heart" size={16} />{tx('You’re welcome to come on your own.')}</p>}
-        {!a.is_sample && <ShareButton activity={a} />}
+        {canInvite && !query.created ? (
+          <div className="row wrap" style={{ gap: 8 }}>
+            <button className="btn btn-secondary btn-sm" onClick={() => setInviteOpen(true)}><Icon name="buddies" size={16} />{tx('Invite friends')}</button>
+            <ShareButton activity={a} />
+          </div>
+        ) : !a.is_sample && <ShareButton activity={a} />}
 
         {insider && (
           <section className="meetup stack-sm" aria-label={t('act.meetup')}>
@@ -136,11 +159,11 @@ export default function ActivityDetail({ id, query = {} }) {
           <h2 id="who-h">{t('act.who')}</h2>
           {a.participants ? (
             <div className="card card-pad" style={{ paddingTop: 4, paddingBottom: 4 }}>
-              <div className="person-row"><Avatar person={a.organiser} /><span style={{ flex: 1 }}><strong>{a.organiser.first_name}</strong> <span className="tiny muted">{tx("organiser")}</span></span></div>
+              <div className="person-row"><Avatar person={a.organiser} /><span style={{ flex: 1 }}><strong>{a.organiser.first_name}</strong> <span className="tiny muted">{tx("organiser")}</span>{a.organiser.team && <> <TeamBadge small /></>}</span></div>
               {a.participants.map((p) => (
                 <div key={p.id} className="person-row">
                   <Avatar person={p} />
-                  <a href={`#/person/${p.id}`} style={{ flex: 1, color: 'inherit' }}>{p.hidden ? tx("Blocked person") : <strong>{p.first_name}</strong>}{p.is_demo && <> <SampleBadge /></>}</a>
+                  <a href={`#/person/${p.id}`} style={{ flex: 1, color: 'inherit' }}>{p.hidden ? tx("Blocked person") : <strong>{p.first_name}</strong>}{p.is_demo && <> <SampleBadge /></>}{p.team && !p.hidden && <> <TeamBadge small /></>}</a>
                   {isOrg && !closed && <button className="btn btn-ghost btn-sm" onClick={() => manage(p.id, 'remove', p.first_name)} disabled={busy}>{t('act.remove')}</button>}
                 </div>
               ))}
@@ -167,7 +190,8 @@ export default function ActivityDetail({ id, query = {} }) {
                     <div className="tiny muted">{r.user.languages.map(langName).join(', ')}</div></a>
                   <StatusBadge status={r.status} />
                 </div>
-                {r.message && <p className="small">“{r.message}”</p>}
+                {r.invited_by && <p className="tiny muted">{r.status === 'invited' ? tx('Invited by {name}', { name: r.invited_by.first_name }) : tx('{name} invited them', { name: r.invited_by.first_name })}</p>}
+                {r.message && !(r.invited_by && r.message.startsWith('Invited by ')) && <p className="small">“{r.message}”</p>}
                 {r.user.intro && <p className="tiny muted">{r.user.intro}</p>}
                 {r.status === 'pending' && !closed && (
                   <div className="row">
@@ -249,6 +273,7 @@ export default function ActivityDetail({ id, query = {} }) {
           </form>
         </Sheet>
       )}
+      {inviteOpen && <PlanInviteSheet activity={a} onClose={() => { setInviteOpen(false); reload(true); }} />}
       {report && <ReportSheet target={report} onClose={() => setReport(null)} meta={meta} />}
     </>
   );

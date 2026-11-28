@@ -10,7 +10,7 @@ import { tx } from './i18n.js';
  */
 export const googleMapsUrl = (query) => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(query)}`;
 
-export default function MapView({ items, center, height = 460 }) {
+export default function MapView({ items, center, height = 460, bare = false }) {
   const el = useRef(null);
   const map = useRef(null);
   const layer = useRef(null);
@@ -67,10 +67,20 @@ export default function MapView({ items, center, height = 460 }) {
     else if (pts.length === 1) m.setView(pts[0], 14);
   }, [items]);
 
+  // Leaflet measures its box once; tell it when the box changes size (full screen, phone turned).
+  useEffect(() => {
+    const m = map.current;
+    if (!m) return undefined;
+    const fix = () => m.invalidateSize();
+    const id = setTimeout(fix, 60);
+    window.addEventListener('resize', fix);
+    return () => { clearTimeout(id); window.removeEventListener('resize', fix); };
+  }, [height]);
+
   return (
-    <div className="map-box">
-      <div ref={el} style={{ height }} role="region" aria-label={tx('Map of the city')} />
-      <p className="tiny muted" style={{ padding: '8px 12px' }}><Icon name="pin" size={13} /> {tx('Pins show the neighbourhood, not the exact meeting point. Confirmed participants see the exact spot.')}</p>
+    <div className={`map-box ${bare ? 'map-bare' : ''}`} style={bare ? { height } : undefined}>
+      <div ref={el} style={{ height: bare ? '100%' : height }} role="region" aria-label={tx('Map of the city')} />
+      {!bare && <p className="tiny muted" style={{ padding: '8px 12px' }}><Icon name="pin" size={13} /> {tx('Pins show the neighbourhood, not the exact meeting point. Confirmed participants see the exact spot.')}</p>}
     </div>
   );
 }

@@ -19,6 +19,8 @@ import Profile from './screens/Profile.jsx';
 import Person from './screens/Person.jsx';
 import { AccountSheet } from './screens/Account.jsx';
 import Team from './screens/Team.jsx';
+import Chats from './screens/Chats.jsx';
+import InstallPage from './screens/InstallPage.jsx';
 import Help, { ExamplePlan } from './screens/Help.jsx';
 import ResetPassword from './screens/Reset.jsx';
 import Tour from './screens/Tour.jsx';
@@ -28,6 +30,27 @@ import { QuestionDetail } from './screens/Ask.jsx';
 import { registerServiceWorker, syncPush } from './push.js';
 import { FeedbackSheet } from './screens/Market.jsx';
 
+/**
+ * Going back to a list (Explore, My Plans…) brings you back to where you were in it, instead of the top.
+ * Every screen remembers its scroll position; when the new address is the one you came from, that position is restored
+ * as soon as the list has loaded (for up to 2 seconds, and never against the student's own scrolling).
+ */
+const scrollMemory = new Map();
+let trail = [];
+let currentHash = typeof location !== 'undefined' ? location.hash || '#/explore' : '';
+function restoreScroll(y) {
+  let stop = false;
+  const cancel = () => { stop = true; };
+  for (const ev of ['wheel', 'touchstart', 'keydown']) window.addEventListener(ev, cancel, { once: true, passive: true });
+  const until = Date.now() + 2000;
+  const tick = () => {
+    if (stop) return;
+    window.scrollTo(0, y);
+    if (Math.abs(window.scrollY - y) > 2 && Date.now() < until) requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+}
+
 function useHashRoute() {
   const parse = () => {
     const raw = location.hash.replace(/^#/, '') || '/explore';
@@ -36,9 +59,20 @@ function useHashRoute() {
   };
   const [route, setRoute] = useState(parse);
   useEffect(() => {
-    const on = () => { setRoute(parse()); window.scrollTo(0, 0); };
+    if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
+    const remember = () => { scrollMemory.set(currentHash, window.scrollY); };
+    window.addEventListener('scroll', remember, { passive: true });
+    const on = () => {
+      const next = location.hash || '#/explore';
+      const back = trail.length > 0 && trail[trail.length - 1] === next;
+      if (back) trail.pop(); else { trail.push(currentHash); if (trail.length > 50) trail = trail.slice(-50); }
+      currentHash = next;
+      setRoute(parse());
+      const saved = scrollMemory.get(next);
+      if (back && saved > 0) restoreScroll(saved); else window.scrollTo(0, 0);
+    };
     window.addEventListener('hashchange', on);
-    return () => window.removeEventListener('hashchange', on);
+    return () => { window.removeEventListener('hashchange', on); window.removeEventListener('scroll', remember); };
   }, []);
   return route;
 }
@@ -51,7 +85,7 @@ const TABS = [
   ['guide', 'guide', 'nav.guide'],
   ['profile', 'profile', 'nav.profile'],
 ];
-const TAB_OF = { activity: 'explore', event: 'explore', events: 'explore', create: 'explore', person: 'buddies', dm: 'buddies', ask: 'guide' };
+const TAB_OF = { activity: 'explore', event: 'explore', events: 'explore', create: 'explore', person: 'buddies', dm: 'chats', ask: 'guide', install: 'profile' };
 
 /**
  * A tagged link (…/?src=instagram, or #/explore?src=poster) tells the team which post or poster brought someone in.
@@ -181,13 +215,22 @@ export default function App() {
   else if (p0 === 'help') screen = <Help />;
   else if (p0 === 'team') screen = <Team />;
   else if (p0 === 'plans') screen = <Plans />;
+  else if (p0 === 'chats') screen = <Chats />;
+  else if (p0 === 'install') screen = <InstallPage />;
   else if (p0 === 'buddies') screen = <Buddies />;
   else if (p0 === 'guide') screen = <Guide />;
   else if (p0 === 'profile') screen = <Profile sub={p1} />;
   else screen = <Explore />;
 
   const activeTab = TAB_OF[p0] || p0 || 'explore';
+  const unreadChats = (counts.chats || 0) + (counts.dms || 0);
   const badge = { plans: (counts.notifications || 0) + (counts.chats || 0), buddies: (counts.invites || 0) + (counts.connect_requests || 0) + (counts.dms || 0) };
+  const chatsLink = (cls) => (
+    <a className={cls} href="#/chats" aria-current={activeTab === 'chats' ? 'page' : undefined} aria-label={unreadChats ? tx('Chats, {n} unread', { n: unreadChats }) : tx('Chats')}>
+      <Icon name="chat" size={cls === 'header-chats' ? 20 : 22} /><span className="chats-label">{tx('Chats')}</span>
+      {unreadChats > 0 && <span className="tab-badge">{unreadChats}</span>}
+    </a>
+  );
 
   return (
     <AppCtx.Provider value={ctx}>
@@ -199,7 +242,7 @@ export default function App() {
           <button className="btn btn-sm btn-ghost" onClick={() => openAccount('login')}>{tx('Log in')}</button>
         </div>
       )}
-      <header className="mobile-brand"><a href="#/explore"><img src="/brand/erasquest-logo-480.png" alt={`${getAppName()} · Las Palmas`} height="34" /></a><span className="row" style={{ gap: 6 }}><InstallButton /><LanguageSwitch compact /></span></header>
+      <header className="mobile-brand"><a href="#/explore"><img src="/brand/erasquest-logo-480.png" alt={`${getAppName()} · Las Palmas`} height="34" /></a><span className="row" style={{ gap: 6 }}>{!me.is_guest && chatsLink('header-chats')}<InstallButton /><LanguageSwitch compact /></span></header>
       <div className="app">
         <main id="main" key={lang}>{screen}</main>
       </div>
@@ -216,6 +259,7 @@ export default function App() {
             </li>
           ))}
         </ul>
+        {!me.is_guest && chatsLink('side-chats')}
         <div className="side-foot">
           <InstallButton className="btn-secondary" />
           <LanguageSwitch compact />

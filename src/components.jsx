@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { LANGUAGE_OPTIONS, t, tx } from './i18n.js';
+import { LANGUAGE_OPTIONS, getAppName, t, tx } from './i18n.js';
 import { eventText, fmtEventWhen, fmtPlaces, fmtPlanCost, fmtPlanWhen } from './util.js';
 import { PHOTOS, photo } from '../shared/photos.js';
 import { planEmoji } from '../shared/catalog.js';
@@ -26,6 +26,7 @@ export const P = {
   chat: 'M4 5h16v11H9l-5 4V5Z',
   check: 'M5 12.5l4.5 4.5L19 7.5',
   x: 'M6 6l12 12M18 6L6 18',
+  expand: 'M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5',
   flag: 'M5 21V4m0 0h11l-2 4 2 4H5',
   shield: 'M12 3l8 3v6c0 4.5-3.4 8.3-8 9-4.6-.7-8-4.5-8-9V6l8-3Z',
   info: 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18Zm0 8v5m0-8.5v.5',
@@ -244,7 +245,7 @@ export function ActivityCard({ a, reason }) {
           <span className="when">{when}</span>
           <span className="spacer" />
           {a.is_sample && <SampleBadge />}
-          {status && <StatusBadge status={status} />}
+          {a.ended_today ? <span className="badge"><Icon name="clock" size={12} />{tx('Earlier today')}</span> : status && <StatusBadge status={status} />}
           {!status && a.state === 'full' && <StatusBadge status="full" />}
         </div>
         <div className="title">{a.title}</div>
@@ -442,6 +443,15 @@ export function LanguageSwitch({ compact = false }) {
         <button key={o.key} type="button" className="chip" lang={o.key} aria-pressed={lang === o.key} aria-label={o.label} onClick={() => changeLanguage(o.key)} style={{ minHeight: compact ? 32 : 36 }}>{compact ? o.key.toUpperCase() : o.label}</button>
       ))}
     </div>
+  );
+}
+
+/** Shown next to the name of people on the Erasquest project team, so students know who runs the app. */
+export function TeamBadge({ small = false }) {
+  return (
+    <span className={`badge badge-team ${small ? 'badge-xs' : ''}`} title={tx('Part of the student team that builds {app}.', { app: getAppName() })}>
+      <img src="/brand/favicon-32.png" alt="" width="14" height="14" />{tx('{app} team', { app: getAppName() })}
+    </span>
   );
 }
 

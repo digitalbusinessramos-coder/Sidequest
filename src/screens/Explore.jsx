@@ -38,7 +38,18 @@ export default function Explore() {
   useEffect(() => { const id = setTimeout(() => setDq(q), 300); return () => clearTimeout(id); }, [q]);
   const [view, setView] = useState(() => { try { return localStorage.getItem('sq_explore_view') || 'list'; } catch { return 'list'; } });
   const pickView = (v) => { setView(v); try { localStorage.setItem('sq_explore_view', v); } catch { /* ignore */ } };
-  const [showTips, setShowTips] = useState(true);
+  // Map layers: plans and events on, student tips off unless asked for (the map got too full).
+  const [layers, setLayers] = useState(() => { try { return { plans: true, events: true, tips: false, ...JSON.parse(localStorage.getItem('sq_map_layers') || '{}') }; } catch { return { plans: true, events: true, tips: false }; } });
+  const toggleLayer = (k) => setLayers((x) => { const n = { ...x, [k]: !x[k] }; try { localStorage.setItem('sq_map_layers', JSON.stringify(n)); } catch { /* ignore */ } return n; });
+  const showTips = layers.tips;
+  const [fullMap, setFullMap] = useState(false);
+  useEffect(() => {
+    if (!fullMap) return undefined;
+    document.body.classList.add('map-open');
+    const esc = (e) => { if (e.key === 'Escape') setFullMap(false); };
+    window.addEventListener('keydown', esc);
+    return () => { document.body.classList.remove('map-open'); window.removeEventListener('keydown', esc); };
+  }, [fullMap]);
   const [showFilters, setShowFilters] = useState(false);
 
   const params = new URLSearchParams({ city: city.slug, when });
@@ -64,13 +75,16 @@ export default function Explore() {
   const list = acts.data?.activities || [];
   const sorted = useMemo(() => list, [list]);
   const tips = useApi(view === 'map' && showTips ? `/recommendations?city=${city.slug}` : null);
-  const mapItems = useMemo(() => {
-    const out = [];
-    for (const a of sorted) if (a.approx) out.push({ key: `a${a.id}`, kind: 'activity', lat: a.approx.lat, lng: a.approx.lng, title: a.title, sub: [a.meeting_area, fmtPlanWhen(a), fmtPlaces(a)].filter(Boolean).join(' · '), href: `#/activity/${a.id}`, category: a.category });
-    if (showEvents) for (const e of evs.data?.events || []) if (e.approx) out.push({ key: `e${e.id}`, kind: 'event', lat: e.approx.lat, lng: e.approx.lng, title: e.title, sub: e.venue, href: `#/event/${e.id}`, category: e.category });
-    if (showTips) for (const r of tips.data?.recommendations || []) if (r.approx) out.push({ key: `t${r.id}`, kind: 'tip', lat: r.approx.lat, lng: r.approx.lng, title: r.title, sub: tx('Tip from {name} · {n} likes', { name: r.author.first_name, n: r.likes }), href: '#/guide', category: 'other' });
-    return out;
-  }, [sorted, evs.data, tips.data, showEvents, showTips]);
+  // Every pin follows the filters above the map: plans use all of them, events the day and type, tips only the search words.
+  const mapLayers = useMemo(() => {
+    const plans = []; const events = []; const tipPins = [];
+    for (const a of sorted) if (a.approx) plans.push({ key: `a${a.id}`, kind: 'activity', lat: a.approx.lat, lng: a.approx.lng, title: a.title, sub: [a.meeting_area, fmtPlanWhen(a), fmtPlaces(a)].filter(Boolean).join(' · '), href: `#/activity/${a.id}`, category: a.category });
+    if (showEvents) for (const e of evs.data?.events || []) if (e.approx) events.push({ key: `e${e.id}`, kind: 'event', lat: e.approx.lat, lng: e.approx.lng, title: e.title, sub: e.venue, href: `#/event/${e.id}`, category: e.category });
+    const words = dq.trim().toLowerCase();
+    for (const r of tips.data?.recommendations || []) if (r.approx && (!words || `${r.title} ${r.body || ''}`.toLowerCase().includes(words))) tipPins.push({ key: `t${r.id}`, kind: 'tip', lat: r.approx.lat, lng: r.approx.lng, title: r.title, sub: tx('Tip from {name} · {n} likes', { name: r.author.first_name, n: r.likes }), href: '#/guide', category: 'other' });
+    return { plans, events, tips: tipPins };
+  }, [sorted, evs.data, tips.data, showEvents, dq]);
+  const mapItems = useMemo(() => [...(layers.plans ? mapLayers.plans : []), ...(layers.events ? mapLayers.events : []), ...(layers.tips ? mapLayers.tips : [])], [mapLayers, layers]);
   const heroKey = HERO[new Date().getDate() % HERO.length];
   const people = useApi('/people');
 
@@ -125,14 +139,53 @@ export default function Explore() {
             </button>
           </div>
         </div>
-        {view === 'map' && <label className="check small" style={{ margin: 0 }}><input type="checkbox" checked={showTips} onChange={(e) => setShowTips(e.target.checked)} />{tx('Show student tips')}</label>}
       </div>
 
-      {view === 'map' && (
-        <Suspense fallback={<Loading rows={2} />}>
-          <MapView items={mapItems} center={[28.12, -15.43]} height={window.innerWidth >= 1000 ? 620 : 460} />
-        </Suspense>
-      )}
+      {view === 'map' && (() => {
+        const layerChips = (
+          <div className="chips map-layers" role="group" aria-label={tx('Show on the map')}>
+            {[['plans', tx('Plans'), mapLayers.plans.length], ['events', tx('Events'), mapLayers.events.length], ['tips', tx('Student tips'), showTips ? mapLayers.tips.length : null]].map(([k, label, n]) => (
+              <button key={k} className="chip chip-sm" aria-pressed={layers[k]} onClick={() => toggleLayer(k)}>{layers[k] && <Icon name="check" size={13} />}{label}{n != null && ` (${n})`}</button>
+            ))}
+          </div>
+        );
+        const empty = !acts.loading && mapItems.length === 0 && (
+          <div className="map-empty" role="status">
+            <strong>{anyFilter ? tx('Nothing on the map with these filters') : tx('Nothing to show on the map yet')}</strong>
+            {anyFilter && <button className="btn btn-primary btn-sm" onClick={clear}>{tx('Clear filters')}</button>}
+          </div>
+        );
+        const note = !showEvents && layers.events ? <p className="tiny muted" style={{ margin: 0 }}>{tx('Events are hidden while you filter by price, level, group size, language, free places or search words.')}</p> : null;
+        return fullMap ? (
+          <div className="map-full" role="dialog" aria-modal="true" aria-label={tx('Map')}>
+            <div className="map-full-bar">
+              <button className="btn btn-primary btn-sm" onClick={() => setFullMap(false)}><Icon name="x" size={16} />{tx('Close map')}</button>
+              <span className="small muted">{tx('{n} on the map', { n: mapItems.length })}{anyFilter ? ` · ${tx('filtered')}` : ''}</span>
+              {layerChips}
+            </div>
+            <div className="map-full-body">
+              <Suspense fallback={<Loading rows={2} />}><MapView items={mapItems} center={[28.12, -15.43]} height="100%" bare /></Suspense>
+              {empty}
+            </div>
+          </div>
+        ) : (
+          <section className="stack-sm" aria-label={tx('Map')}>
+            <div className="row wrap" style={{ gap: 8 }}>
+              {layerChips}
+              <span className="spacer" />
+              <button className="btn btn-secondary btn-sm" onClick={() => setFullMap(true)}><Icon name="expand" size={16} />{tx('Full screen')}</button>
+            </div>
+            {note}
+            <div style={{ position: 'relative' }}>
+              <Suspense fallback={<Loading rows={2} />}>
+                <MapView items={mapItems} center={[28.12, -15.43]} height={window.innerWidth >= 1000 ? 620 : 460} />
+              </Suspense>
+              {empty}
+            </div>
+            <p className="tiny muted" style={{ margin: 0 }}>{tx('{n} on the map', { n: mapItems.length })}{anyFilter ? ` · ${tx('The filters above apply to the map too.')}` : ''}</p>
+          </section>
+        );
+      })()}
 
       {view === 'list' && <section className="stack" aria-labelledby="act-h" data-tour="plans-list">
         <div className="section-title">
@@ -147,7 +200,23 @@ export default function Explore() {
                 <a className={`btn btn-sm ${anyFilter ? 'btn-secondary' : 'btn-primary'}`} href="#/create">{tx("Create a plan")}</a>
               </div>
             </Empty>
-          ) : <div className="card-list">{sorted.map((a) => <ActivityCard key={a.id} a={a} reason={a.my_status ? null : reasonFor(a, me, myArea)} />)}</div>}
+          ) : (() => {
+            // Plans your friends are in come first, in their own group, so they are easy to spot.
+            const withFriends = sorted.filter((a) => a.friends_going?.length > 0);
+            const rest = withFriends.length ? sorted.filter((a) => !(a.friends_going?.length > 0)) : sorted;
+            return (
+              <>
+                {withFriends.length > 0 && (
+                  <div className="stack-sm friends-plans">
+                    <h3 className="row" style={{ gap: 6 }}><Icon name="buddies" size={18} />{tx('Your friends are in')}</h3>
+                    <div className="card-list">{withFriends.map((a) => <ActivityCard key={a.id} a={a} />)}</div>
+                    {rest.length > 0 && <h3 style={{ marginTop: 8 }}>{tx('More plans')}</h3>}
+                  </div>
+                )}
+                <div className="card-list">{rest.map((a) => <ActivityCard key={a.id} a={a} reason={a.my_status ? null : reasonFor(a, me, myArea)} />)}</div>
+              </>
+            );
+          })()}
       </section>}
 
       {view === 'list' && people.data?.people.length > 0 && (

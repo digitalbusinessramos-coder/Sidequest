@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { getAppName, t, tx } from '../i18n.js';
 import { NotifySettings } from './Notify.jsx';
 import { disablePush } from '../push.js';
-import { Avatar, EmailBadge, Icon, LanguageSwitch, SampleBadge, Sheet, TopBar, useApp } from '../components.jsx';
+import { Avatar, EmailBadge, Icon, LanguageSwitch, SampleBadge, Sheet, TeamBadge, TopBar, useApp } from '../components.jsx';
 import { areaName, useApi } from '../util.js';
 import { CropSheet } from './Crop.jsx';
 import { categoryLabel } from '../../shared/catalog.js';
@@ -98,7 +98,7 @@ export default function Profile({ sub }) {
         <PhotoPicker />
         <div className="stack-sm" style={{ flex: 1 }}>
           <h1>{me.first_name}</h1>
-          <div className="row wrap" style={{ gap: 6 }}>{me.is_demo && <SampleBadge />}<span className="small muted">{city.name}</span></div>
+          <div className="row wrap" style={{ gap: 6 }}>{me.is_demo && <SampleBadge />}{me.team && <TeamBadge />}<span className="small muted">{city.name}</span></div>
         </div>
         <a className="btn btn-secondary btn-sm" href="#/profile/edit"><Icon name="edit" size={16} />{t('profile.edit')}</a>
       </div>
@@ -136,6 +136,13 @@ export default function Profile({ sub }) {
           <Icon name="back" size={16} style={{ transform: 'scaleX(-1)' }} />
         </a>
       )}
+
+      <a className="card card-pad row friends-link" href="#/install" style={{ textDecoration: 'none', color: 'inherit', gap: 12 }}>
+        <Icon name="install" />
+        <span style={{ flex: 1 }}><strong>{tx('Install the app')}</strong>
+          <span className="tiny muted" style={{ display: 'block' }}>{tx('Not in the App Store or Google Play: add it from your browser. See how.')}</span></span>
+        <Icon name="back" size={16} style={{ transform: 'scaleX(-1)' }} />
+      </a>
 
       <section className="card card-pad stack-sm" aria-labelledby="notify-h" data-tour="notify">
         <h2 id="notify-h" className="row"><Icon name="bell" />{tx('Notifications')}</h2>

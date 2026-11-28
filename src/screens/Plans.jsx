@@ -209,7 +209,7 @@ function Calendar({ data, tz, onList }) {
 }
 
 export default function Plans() {
-  const { city } = useApp();
+  const { city, counts } = useApp();
   const { data, error, loading, reload } = useApi('/plans', { poll: 15000 });
   const [view, setView] = useState(() => { try { return localStorage.getItem('sq_plans_view') || 'list'; } catch { return 'list'; } });
   const pickView = (v) => { setView(v); try { localStorage.setItem('sq_plans_view', v); } catch { /* ignore */ } };
@@ -220,7 +220,10 @@ export default function Plans() {
     <div className="page">
       <div className="page-head" data-tour="plans-head">
         <div className="stack-sm"><span className="eyebrow">{tx("Your week")}</span><h1>{t('plans.title')}</h1></div>
-        <a className="btn btn-primary btn-sm" href="#/create"><Icon name="plus" size={16} />{tx("New plan")}</a>
+        <span className="row" style={{ gap: 6 }}>
+          <a className="btn btn-secondary btn-sm plans-chats" href="#/chats"><Icon name="chat" size={16} />{tx('Chats')}{counts.chats + (counts.dms || 0) > 0 && <span className="tab-badge" style={{ position: 'static', marginLeft: 2 }}>{counts.chats + (counts.dms || 0)}</span>}</a>
+          <a className="btn btn-primary btn-sm" href="#/create"><Icon name="plus" size={16} />{tx("New plan")}</a>
+        </span>
       </div>
       {/* Your plans come first; updates sit below them. A small link jumps down when there is something new. */}
       {total > 0 && unreadNotes > 0 && (

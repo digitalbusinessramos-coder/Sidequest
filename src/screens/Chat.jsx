@@ -1,6 +1,6 @@
 import { t, tx } from '../i18n.js';
 import { useEffect, useRef, useState } from 'react';
-import { ErrorState, Icon, Loading, ReportSheet, TopBar, useApp } from '../components.jsx';
+import { ErrorState, Icon, Loading, ReportSheet, TeamBadge, TopBar, useApp } from '../components.jsx';
 import { api as rawApi } from '../api.js';
 import { fmtPlanWhen, fmtWhen, localDate, useApi } from '../util.js';
 import { canSuggestTime } from '../../shared/plan-time.js';
@@ -83,7 +83,7 @@ export default function Chat({ id }) {
           <div key={m.id} className="msg system">{m.body}</div>
         ) : (
           <div key={m.id} className={`msg ${m.mine ? 'mine' : ''} ${m.hidden ? 'hidden' : ''}`}>
-            {!m.mine && <div className="who">{m.author?.first_name}</div>}
+            {!m.mine && <div className="who">{m.author?.first_name}{m.author?.team && <> <TeamBadge small /></>}</div>}
             <div>{m.hidden ? tx("Message hidden because you blocked this person.") : m.body}</div>
             <div className="row tiny" style={{ justifyContent: 'flex-end', opacity: 0.75, gap: 6 }}>
               {a && fmtWhen(m.created_at, a.timezone, { withDay: false })}

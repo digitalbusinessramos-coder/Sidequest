@@ -114,26 +114,12 @@ export function InstallSuggestion() {
  */
 export function InstallButton({ className = '' }) {
   const prompt = useDeferred();
-  const [open, setOpen] = useState(false);
   if (!canSuggestInstall()) return null;
   const tap = async () => {
     if (prompt) { prompt.prompt(); try { await prompt.userChoice; } catch { /* ignore */ } deferred = null; listeners.forEach((f) => f()); return; }
-    setOpen(true);
+    location.hash = '#/install'; // the full how-to page: steps for this phone, other devices, notifications
   };
-  return (
-    <>
-      <button type="button" className={`btn btn-sm install-btn ${className}`} onClick={tap}><Icon name="install" size={16} />{tx('Install app')}</button>
-      {open && (
-        <Sheet title={tx('Add {app} to your home screen', { app: getAppName() })} onClose={() => setOpen(false)}>
-          <div className="stack">
-            <p className="small">{tx('Open your plans with one tap, like an app. Nothing to download from a store, and you can remove it any time.')}</p>
-            <InstallSteps />
-            <button className="btn btn-primary btn-block" onClick={() => setOpen(false)}>{tx('Done')}</button>
-          </div>
-        </Sheet>
-      )}
-    </>
-  );
+  return <button type="button" className={`btn btn-sm install-btn ${className}`} onClick={tap}><Icon name="install" size={16} />{tx('Install app')}</button>;
 }
 
 const seenRecently = (k, days) => { const t = Number(store(k) || 0); return t && Date.now() - t < days * 864e5; };
@@ -142,13 +128,12 @@ const seenRecently = (k, days) => { const t = Number(store(k) || 0); return t &&
 export function InstallNudge() {
   const prompt = useDeferred();
   const [hidden, setHidden] = useState(() => seenRecently('sq_install_nudge', 5));
-  const [open, setOpen] = useState(false);
   const ctx = installContext();
   if (hidden || ctx.standalone || !(ctx.mobile || prompt)) return null;
   const hide = () => { store('sq_install_nudge', String(Date.now())); setHidden(true); };
   const tap = async () => {
     if (prompt) { prompt.prompt(); try { const c = await prompt.userChoice; if (c?.outcome === 'accepted') hide(); } catch { /* ignore */ } deferred = null; listeners.forEach((f) => f()); return; }
-    setOpen(true);
+    location.hash = '#/install';
   };
   return (
     <div className="card card-pad row new-here" role="region" aria-label={tx('Get the app')}>
@@ -156,11 +141,6 @@ export function InstallNudge() {
       <div className="new-here-text"><strong>{tx('Get {app} on your home screen', { app: getAppName() })}</strong> <span className="small muted">{tx('Opens like an app and tells you when someone joins or writes.')}</span></div>
       <button className="btn btn-primary btn-sm" onClick={tap}>{prompt ? tx('Install') : tx('Show me how')}</button>
       <button className="icon-btn" onClick={hide} aria-label={tx('Close')}><Icon name="x" size={16} /></button>
-      {open && (
-        <Sheet title={tx('Add {app} to your home screen', { app: getAppName() })} onClose={() => setOpen(false)}>
-          <div className="stack"><InstallSteps /><button className="btn btn-primary btn-block" onClick={() => setOpen(false)}>{tx('Done')}</button></div>
-        </Sheet>
-      )}
     </div>
   );
 }

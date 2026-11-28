@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { t, tx } from '../i18n.js';
-import { Avatar, EmailBadge, ErrorState, Icon, Loading, ReportSheet, SampleBadge, Sheet, TopBar, useApp } from '../components.jsx';
+import { ActivityCard, Avatar, EmailBadge, ErrorState, Icon, Loading, ReportSheet, SampleBadge, Sheet, TeamBadge, TopBar, useApp } from '../components.jsx';
 import { areaName, useApi } from '../util.js';
 import { InviteSheet } from './Buddies.jsx';
 import { ConnectActions } from './Connect.jsx';
@@ -36,7 +36,7 @@ export default function Person({ id }) {
           <Avatar person={p} size="xl" />
           <div className="stack-sm">
             <h1>{p.first_name}</h1>
-            <div className="row wrap" style={{ gap: 6 }}>{p.is_demo && <SampleBadge />}{p.email_verified && <EmailBadge />}<span className="small muted">{roleLabel}</span></div>
+            <div className="row wrap" style={{ gap: 6 }}>{p.is_demo && <SampleBadge />}{p.team && <TeamBadge />}{p.email_verified && <EmailBadge />}<span className="small muted">{roleLabel}</span></div>
           </div>
         </div>
         {p.intro && <p>{p.intro}</p>}
@@ -53,6 +53,25 @@ export default function Person({ id }) {
           {p.university && <><Icon name="school" /><div>{p.university} <span className="tiny muted">{tx('(self-reported, not verified)')}</span></div></>}
           {stayText(p) && <><Icon name="plans" /><div>{stayText(p)}</div></>}
         </div>
+        {(() => {
+          const friend = data.connection?.status === 'accepted';
+          const plans = data.plans || [];
+          if (!plans.length && !friend) return null;
+          return (
+            <section className="stack-sm" aria-labelledby="their-plans">
+              <h2 id="their-plans">{friend ? tx('Plans {name} is in', { name: p.first_name }) : tx('Plans by {name}', { name: p.first_name })}</h2>
+              {plans.length === 0
+                ? <p className="small muted">{tx('{name} has no upcoming plans right now.', { name: p.first_name })}</p>
+                : <div className="card-list">{plans.map((a) => (
+                  <div key={a.id} className="stack-sm">
+                    {friend && <span className="tiny muted">{a.their_role === 'organiser' ? tx('{name} organises this', { name: p.first_name }) : tx('{name} is going', { name: p.first_name })}</span>}
+                    <ActivityCard a={a} />
+                  </div>
+                ))}</div>}
+              {!friend && <p className="tiny muted">{tx('Once you are friends, you also see the plans {name} joined.', { name: p.first_name })}</p>}
+            </section>
+          );
+        })()}
         <div className="notice"><Icon name="shield" />{tx("Meet in public places, share plans with a friend, and leave whenever you want.")}</div>
         <div className="row">
           <button className="btn btn-secondary btn-sm" onClick={() => setBlocking(true)}>{t('person.block')}</button>

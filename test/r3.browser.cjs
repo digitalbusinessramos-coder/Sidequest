@@ -25,7 +25,6 @@ async function account(page, name) {
     }
     // Keyboard: last field on Create reachable and visible when focused.
     await se.goto(`${BASE}/#/create`); await se.fill('#plan-title', 'x');
-    await se.getByRole('button', { name: /More details/ }).click();
     const btn = se.getByRole('button', { name: 'Publish plan' }); await btn.focus(); await btn.scrollIntoViewIfNeeded();
     ok(await btn.isVisible(), 'Publish button reachable on a small phone');
     // Report + feedback from a regular account; regular account cannot open the inbox.
