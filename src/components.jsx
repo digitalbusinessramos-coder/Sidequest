@@ -46,6 +46,7 @@ export const P = {
   logout: 'M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10',
   trash: 'M5 7h14M10 7V4h4v3M7 7l1 13h8l1-13',
   eye: 'M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Zm10 3a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z',
+  eyeOff: 'M3 3l18 18M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.7 8.4 2 12 2 12s3.6 7 10 7c1.9 0 3.6-.6 5-1.5M9.9 9.9a3 3 0 0 0 4.2 4.2',
   // categories
   coffee: 'M5 8h11v5a5 5 0 0 1-5 5h-1a5 5 0 0 1-5-5V8Zm11 1h1.5a2.5 2.5 0 0 1 0 5H16M8 3v2m3-2v2',
   museum: 'M3 9l9-5 9 5H3Zm2 0v9m4-9v9m6-9v9m4-9v9M3 20h18',
@@ -70,6 +71,20 @@ export const P = {
   bolt: 'M13 3 5 13h6l-1 8 8-10h-6l1-8Z',
   other: 'M12 4l2 5 5 .5-3.8 3.4 1.1 5.1L12 15.5 7.7 18l1.1-5.1L5 9.5l5-.5 2-5Z',
 };
+
+/** A password field with an eye button to show or hide what you typed. Takes the same props as <input>. */
+export function PasswordInput({ className = 'input', ...props }) {
+  const [show, setShow] = useState(false);
+  return (
+    <span className="pw-wrap">
+      <input {...props} className={className} type={show ? 'text' : 'password'} autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+      <button type="button" className="pw-eye" onClick={() => setShow((v) => !v)} aria-pressed={show}
+        aria-label={show ? tx('Hide password') : tx('Show password')} title={show ? tx('Hide password') : tx('Show password')}>
+        <Icon name={show ? 'eyeOff' : 'eye'} size={20} />
+      </button>
+    </span>
+  );
+}
 
 export function Icon({ name, size = 20, label, className, style }) {
   return (

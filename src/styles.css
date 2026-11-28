@@ -681,3 +681,15 @@ fieldset.plain > legend { margin-bottom: 6px; padding: 0; }
 .updates-jump { align-self: flex-start; }
 /* Explore: the "when" chips keep their full width, so "This week" never slides under "Free". */
 @media (max-width: 599px) { .explore-tools .tools-row.wrap .chips { flex: none; } }
+
+/* Password field with show/hide eye */
+.field > .pw-wrap, .pw-wrap { position: relative; display: block; font-weight: inherit; font-size: 1rem; }
+.field > .pw-wrap .input { font-weight: 400; }
+.pw-wrap .input { padding-right: 52px; }
+.pw-eye { position: absolute; top: 50%; right: 4px; transform: translateY(-50%); width: 44px; height: 44px; display: grid; place-items: center;
+  border: 0; background: transparent; color: var(--muted, #5b6478); border-radius: var(--radius-sm); cursor: pointer; }
+.pw-eye:hover, .pw-eye[aria-pressed="true"] { color: var(--ink, #1d2b4f); }
+.pw-eye:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
+.check-row { display: flex; gap: 10px; align-items: flex-start; font-size: .92rem; }
+.check-row input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
+.android-steps .ios-glyph { color: var(--ink, #1d2b4f); }

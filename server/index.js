@@ -28,7 +28,8 @@ export function createApp(db) {
     res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=(), usb=(), interest-cohort=()');
     res.set('Cross-Origin-Opener-Policy', 'same-origin');
     // Other websites cannot embed our files (pictures, scripts) in their pages.
-    res.set('Cross-Origin-Resource-Policy', 'same-origin');
+    // Exception: the logo files, which emails show (mail apps load them from another site).
+    res.set('Cross-Origin-Resource-Policy', _req.path.startsWith('/brand/') ? 'cross-origin' : 'same-origin');
     // Browsers remember to use HTTPS only (the live site always runs on HTTPS).
     if (config.secureCookies) res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
     next();
