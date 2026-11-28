@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { tx } from '../i18n.js';
-import { Icon, Sheet, useApp } from '../components.jsx';
+import { Icon, PasswordInput, Sheet, useApp } from '../components.jsx';
 
 /**
  * Save a guest's activity under a real account, or log in to an existing one.
@@ -10,7 +10,7 @@ import { Icon, Sheet, useApp } from '../components.jsx';
 export function AccountSheet({ onClose, initial = 'signup', reason, onDone }) {
   const { api, reloadMe, toast, meta } = useApp();
   const [mode, setMode] = useState(initial);
-  const [f, setF] = useState({ first_name: '', email: '', password: '' });
+  const [f, setF] = useState({ first_name: '', email: '', password: '', news: false });
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
   const [forgot, setForgot] = useState(null);
@@ -51,9 +51,13 @@ export function AccountSheet({ onClose, initial = 'signup', reason, onDone }) {
           {mode === 'signup' && <span className="hint">{tx('Never shown to others.')}</span>}
         </label>
         <label className="field"><span>{tx('Password')}</span>
-          <input className="input" type="password" autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} minLength={8} required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
+          <PasswordInput autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} minLength={8} required value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} />
           {mode === 'signup' && <span className="hint">{tx('At least 8 characters.')}</span>}
         </label>
+        {mode === 'signup' && (
+          <label className="check-row"><input type="checkbox" checked={f.news} onChange={(e) => setF({ ...f, news: e.target.checked })} />
+            <span>{tx('Email me news about new plans and features (a few times a month at most). You can stop any time.')}</span></label>
+        )}
         {err && <div className="form-error" role="alert">{err}</div>}
         <button className="btn btn-primary btn-block" disabled={busy}>{mode === 'signup' ? (onDone ? tx('Create account and continue') : tx('Create account')) : (onDone ? tx('Log in and continue') : tx('Log in'))}</button>
         {mode === 'login' && (

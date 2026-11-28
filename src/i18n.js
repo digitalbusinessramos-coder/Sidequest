@@ -16,7 +16,7 @@ const en = {
   'welcome.login': 'Log in',
   'welcome.demoTitle': 'Explore with a sample persona',
   'welcome.demoHint': 'Try the app as one of the example students made up for this preview.',
-  'welcome.emailNote': 'We don’t verify email addresses yet. Your email is never shown to other users.',
+  'welcome.emailNote': 'Your email is never shown to other users.',
 
   'explore.eyebrow': 'Currently in Las Palmas de Gran Canaria',
   'explore.title': 'Plans in Las Palmas',

@@ -64,6 +64,8 @@ function migrate(db) {
   }
   // Pre-launch release 3: team inbox (admins, review status, reply address) and several photos per listing.
   if (!cols('users').includes('is_admin')) db.exec('ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0');
+  // News emails: only with a ticked box at sign-up or the switch in Profile. NULL = no news emails.
+  if (!cols('users').includes('news_opt_in_at')) db.exec('ALTER TABLE users ADD COLUMN news_opt_in_at TEXT');
   for (const c of ['reviewed_at', 'reviewed_by']) if (!cols('reports').includes(c)) db.exec(`ALTER TABLE reports ADD COLUMN ${c} ${c === 'reviewed_by' ? 'INTEGER' : 'TEXT'}`);
   for (const [c, type] of [['reply_email', 'TEXT'], ['status', "TEXT NOT NULL DEFAULT 'open'"], ['reviewed_at', 'TEXT'], ['reviewed_by', 'INTEGER']]) {
     if (!cols('feedback').includes(c)) db.exec(`ALTER TABLE feedback ADD COLUMN ${c} ${type}`);
