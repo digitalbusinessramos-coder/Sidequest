@@ -26,7 +26,7 @@ export default function Welcome() {
     setBusy(true); setErr('');
     try {
       await api.post('/auth/password/forgot', { email });
-      setForgot(!meta.passwordReset ? tx('Password reset by email is not switched on yet. Please contact the project team through Feedback.') : tx('If an account uses this address, we sent a link to choose a new password. It works for 1 hour.'));
+      setForgot(!meta.passwordReset ? tx('Password reset by email is not switched on yet. Please contact the project team through Feedback.') : tx('If an account uses this address, we sent a link to choose a new password. It works for 1 hour. Not there in a few minutes? Check your spam or junk folder.'));
     } catch (x) { setErr(tx(x.message)); } finally { setBusy(false); }
   };
 

@@ -17,19 +17,21 @@ export function AccountSheet({ onClose, initial = 'signup', reason, onDone }) {
   const submit = async (e) => {
     e.preventDefault(); setBusy(true); setErr('');
     try {
-      if (mode === 'signup') await api.post('/auth/claim', f);
+      let mailed = false;
+      if (mode === 'signup') mailed = (await api.post('/auth/claim', f)).verification_sent;
       else await api.post('/auth/login', { email: f.email, password: f.password });
       await reloadMe();
       onClose();
       if (onDone) await onDone();
       else toast(mode === 'signup' ? tx('Account created. Everything you did as a guest is kept.') : tx('Welcome back!'));
+      if (mailed) setTimeout(() => toast(tx('We sent you a welcome email to confirm your address. Not there? Check your spam or junk folder.')), 3500);
     } catch (x) { setErr(tx(x.message)); } finally { setBusy(false); }
   };
   const sendReset = async () => {
     setBusy(true); setErr('');
     try {
       await api.post('/auth/password/forgot', { email: f.email });
-      setForgot(!meta.passwordReset ? tx('Password reset by email is not switched on yet. Please contact the project team through Feedback.') : tx('If an account uses this address, we sent a link to choose a new password. It works for 1 hour.'));
+      setForgot(!meta.passwordReset ? tx('Password reset by email is not switched on yet. Please contact the project team through Feedback.') : tx('If an account uses this address, we sent a link to choose a new password. It works for 1 hour. Not there in a few minutes? Check your spam or junk folder.'));
     } catch (x) { setErr(tx(x.message)); } finally { setBusy(false); }
   };
   return (

@@ -1430,3 +1430,22 @@ test('email goes through Brevo when BREVO_API_KEY is set (HTTPS, no SMTP), with 
     globalThis.fetch = realFetch; delete process.env.BREVO_API_KEY; delete process.env.EMAIL_FROM;
   }
 });
+
+test('password email: one-hour link, home-screen steps for iPhone and Android, spam hint', async () => {
+  const { outbox } = await import('../server/email.js');
+  const u = await user('Rita');
+  const realFetch = globalThis.fetch;
+  process.env.BREVO_API_KEY = 'test-key'; process.env.EMAIL_FROM = 'Erasquest <hello@example.com>';
+  globalThis.fetch = async (url, opts) => (String(url).startsWith('https://api.brevo.com') ? new Response('{}', { status: 201 }) : realFetch(url, opts));
+  try {
+    assert.equal((await client().post('/auth/password/forgot', { email: u.email })).status, 200);
+    await new Promise((r) => setTimeout(r, 50));
+  } finally { globalThis.fetch = realFetch; delete process.env.BREVO_API_KEY; delete process.env.EMAIL_FROM; }
+  const mail = outbox.filter((m) => m.to === u.email).pop();
+  assert.match(mail.subject, /Choose a new password/);
+  assert.match(mail.text, /#\/reset\?token=/); assert.match(mail.text, /Hi Rita,/);
+  assert.match(mail.text, /iPhone \(Safari\)/); assert.match(mail.text, /Android \(Chrome\)/); assert.match(mail.text, /spam/);
+  assert.match(mail.html, /brand\/email\/ios-share\.png/); assert.match(mail.html, /brand\/email\/android-menu\.png/);
+  const logo = await fetch(base.replace('/api', '/brand/email/ios-share.png'));
+  assert.equal(logo.headers.get('cross-origin-resource-policy'), 'cross-origin', 'mail apps may load the icons');
+});

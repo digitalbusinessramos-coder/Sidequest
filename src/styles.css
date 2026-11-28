@@ -692,3 +692,4 @@ fieldset.plain > legend { margin-bottom: 6px; padding: 0; }
 .pw-eye:focus-visible { outline: 2px solid var(--blue); outline-offset: -2px; }
 .check-row { display: flex; gap: 10px; align-items: flex-start; font-size: .92rem; }
 .check-row input { width: 20px; height: 20px; margin-top: 2px; flex: none; }
+.android-steps .ios-glyph { color: var(--ink, #1d2b4f); }

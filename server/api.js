@@ -128,6 +128,46 @@ export function createApi(db) {
       .catch((e) => { console.error(e); return { sent: false, error: true }; });
   }
 
+  // Shared parts of account emails: the spam hint and "add to home screen" steps with the same symbols the phones show.
+  const SPAM_HINT = 'Found this email in spam or junk? Mark it as “Not spam”, so our next emails land in your inbox.';
+  const installTip = (base) => {
+    const img = (n, alt) => `<img src="${base}/brand/email/${n}.png" width="28" height="28" alt="${alt}" style="width:28px;height:28px;vertical-align:middle;border:0">`;
+    const row = (icons, label) => `<tr><td style="padding:6px 10px 6px 0;white-space:nowrap;vertical-align:middle">${icons}</td><td style="padding:6px 0;vertical-align:middle;font-size:14.5px">${label}</td></tr>`;
+    const arrow = '<span style="color:#5b6478;padding:0 4px">→</span>';
+    return {
+      text: 'Tip: put the app on your home screen, so you always find it again.\n'
+        + 'iPhone (Safari): tap Share (square with an arrow up), then “Add to Home Screen”, then “Add”.\n'
+        + 'Android (Chrome): tap ⋮ (top right), then “Add to Home screen” or “Install app”, then “Add”.',
+      blocks: [
+        { h: 'Tip: put it on your home screen' },
+        { p: 'So you always find it again, with one tap, like an app.' },
+        { html: `<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
+${row(img('ios-share', 'Share') + arrow + img('ios-add', 'Add to Home Screen') + arrow + img('app-icon', 'App icon'), '<b>iPhone</b> (Safari): tap <b>Share</b>, then <b>Add to Home Screen</b>, then <b>Add</b>.')}
+${row(img('android-menu', 'Menu ⋮') + arrow + img('android-install', 'Install app') + arrow + img('app-icon', 'App icon'), '<b>Android</b> (Chrome): tap <b>⋮</b> at the top right, then <b>Add to Home screen</b> or <b>Install app</b>.')}
+</table>` },
+      ],
+    };
+  };
+
+  /** The password email: one button, then the home-screen tip (people who forget the password usually haven't added it). */
+  function resetEmail({ app, name, link, base }) {
+    const greet = name ? `Hi ${name},` : 'Hi,';
+    const tip = installTip(base);
+    return {
+      subject: `Choose a new password for ${app}`,
+      preheader: 'The link works for 1 hour.',
+      text: `${greet}\n\nSomeone (hopefully you) asked to reset the password of your ${app} account. To choose a new one, open this link within 1 hour:\n${link}\n\nIf this wasn’t you, ignore this email. Your password stays the same.\n\n${tip.text}\n\n${SPAM_HINT}\n\nUn abrazo,\nThe ${app} team`,
+      blocks: [
+        { p: greet }, { p: `Someone (hopefully you) asked to reset the password of your ${app} account. Tap the button within 1 hour to choose a new one:` },
+        { button: { label: 'Choose a new password', url: link } },
+        { small: 'If this wasn’t you, ignore this email. Your password stays the same.' },
+        ...tip.blocks,
+        { small: SPAM_HINT },
+        { html: `Un abrazo,<br>The ${escapeHtml(app)} team` },
+      ],
+    };
+  }
+
   /**
    * The welcome email after sign-up: a short personal letter from the team (agreed with the team 2026-11-28: personal,
    * no team names). The confirm button is inside it, so new people get one email instead of two.
@@ -145,12 +185,14 @@ export function createApi(db) {
     return {
       subject: `${name === 'Hi' ? 'Hi' : `Hi ${name}`}, welcome from the ${app} team 👋`,
       preheader: 'Confirm your email and find your first plan in Las Palmas.',
-      text: `${greet}\n\n${lines.intro}\n\n${lines.why}\n\n${lines.confirm}\n${link}\n\n${lines.plans}\n${base}/#/explore\n\n${lines.reply}\n\nUn abrazo,\nThe ${app} team\n\n${unsub ? `You asked for news about new plans and features. Stop them any time: ${unsub}\n\n` : ''}The confirm link only confirms your email address. It does not verify student status. If you did not sign up for ${app}, ignore this email.`,
+      text: `${greet}\n\n${lines.intro}\n\n${lines.why}\n\n${lines.confirm}\n${link}\n\n${lines.plans}\n${base}/#/explore\n\n${installTip(base).text}\n\n${lines.reply}\n\nUn abrazo,\nThe ${app} team\n\n${SPAM_HINT}\n\n${unsub ? `You asked for news about new plans and features. Stop them any time: ${unsub}\n\n` : ''}The confirm link only confirms your email address. It does not verify student status. If you did not sign up for ${app}, ignore this email.`,
       blocks: [
         { p: greet }, { p: lines.intro }, { p: lines.why }, { p: lines.confirm },
         { button: { label: 'Confirm my email', url: link } },
         { p: lines.plans }, { button: { label: 'See the plans', url: `${base}/#/explore`, dark: true } },
+        ...installTip(base).blocks,
         { p: lines.reply }, { html: `Un abrazo,<br>The ${escapeHtml(app)} team` },
+        { small: SPAM_HINT },
         ...(unsub ? [{ small: `You asked for news about new plans and features. Stop them any time: ${unsub}` }] : []),
         { small: 'The confirm button only confirms your email address. It does not verify student status. If you did not sign up, ignore this email.' },
       ],
@@ -464,9 +506,12 @@ export function createApi(db) {
       const token = crypto.randomBytes(24).toString('base64url');
       db.prepare('DELETE FROM password_tokens WHERE user_id = ?').run(u.id);
       db.prepare('INSERT INTO password_tokens (token_hash, user_id, expires_at) VALUES (?,?,?)').run(sha(token), u.id, new Date(Date.now() + 3600e3).toISOString());
+      const name = (db.prepare('SELECT first_name FROM profiles WHERE user_id = ?').get(u.id)?.first_name || '').trim();
+      const msg = resetEmail({ app: config.appName, name: name === 'Guest' ? '' : name, link: `${origin(req)}/#/reset?token=${token}`, base: origin(req) });
       sendEmail({
-        to: email, subject: `Choose a new password for ${config.appName}`,
-        text: `Hi!\n\nSomeone asked to reset the password of your ${config.appName} account. To choose a new one, open this link within 1 hour:\n${origin(req)}/#/reset?token=${token}\n\nIf this wasn't you, ignore this email. Your password stays the same.`,
+        to: email, subject: msg.subject, text: msg.text,
+        html: htmlEmail({ appName: config.appName, preheader: msg.preheader, blocks: msg.blocks, logoUrl: `${origin(req)}/brand/erasquest-logo-480.png`,
+          footer: `You get this email because someone asked to reset the password of the ${config.appName} account with this address.` }),
       }).catch((e) => console.error(e));
     }
     res.json({ ok: true });

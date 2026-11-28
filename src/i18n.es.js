@@ -1627,4 +1627,8 @@ export const es = {
   "Email sent": "Correo enviado",
   "Sent! Check your inbox (and the spam folder).": "¡Enviado! Mira tu bandeja de entrada (y la carpeta de spam).",
   "The email could not be sent. Please try again later.": "No se pudo enviar el correo. Inténtalo más tarde.",
+  "If an account uses this address, we sent a link to choose a new password. It works for 1 hour. Not there in a few minutes? Check your spam or junk folder.": "Si hay una cuenta con este correo, te hemos enviado un enlace para elegir una contraseña nueva. Funciona durante 1 hora. ¿No llega en unos minutos? Mira en la carpeta de spam o correo no deseado.",
+  "We sent you a welcome email to confirm your address. Not there? Check your spam or junk folder.": "Te hemos enviado un correo de bienvenida para confirmar tu dirección. ¿No llega? Mira en la carpeta de spam o correo no deseado.",
+  "Not confirmed yet. Look for our email, also in your spam or junk folder.": "Todavía sin confirmar. Busca nuestro correo, también en la carpeta de spam o correo no deseado.",
+  "{app} now opens from its icon on your home screen, like an app.": "{app} ahora se abre desde su icono en tu pantalla de inicio, como una app.",
 };

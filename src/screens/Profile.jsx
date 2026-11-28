@@ -24,7 +24,7 @@ function ResendConfirm() {
   };
   return (
     <div className="row wrap" style={{ gap: 8 }}>
-      <span className="tiny muted" style={{ flex: 1 }}>{tx('Not confirmed yet.')}</span>
+      <span className="tiny muted" style={{ flex: 1 }}>{tx('Not confirmed yet. Look for our email, also in your spam or junk folder.')}</span>
       <button className="btn btn-ghost btn-sm" disabled={busy || sent} onClick={send}>{sent ? tx('Email sent') : tx('Send confirmation email again')}</button>
     </div>
   );
