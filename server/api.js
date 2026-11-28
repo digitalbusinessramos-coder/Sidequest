@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
-import { sendEmail, emailConfigured, htmlEmail } from './email.js';
+import { sendEmail, emailConfigured, htmlEmail, escapeHtml } from './email.js';
 import { tx } from './db.js';
 import { createPush } from './push.js';
 import { config } from './config.js';
@@ -124,27 +124,33 @@ export function createApi(db) {
         { small: 'This only confirms your email address. It does not verify student status. If you did not sign up, ignore this email.' },
       ],
     };
-    return sendEmail({ to: email, subject: msg.subject, text: msg.text, html: htmlEmail({ appName: app, preheader: msg.preheader || msg.subject, blocks: msg.blocks, footer }) })
+    return sendEmail({ to: email, subject: msg.subject, text: msg.text, html: htmlEmail({ appName: app, preheader: msg.preheader || msg.subject, blocks: msg.blocks, footer, logoUrl: `${origin(req)}/brand/erasquest-logo-480.png` }) })
       .catch((e) => { console.error(e); return { sent: false, error: true }; });
   }
 
-  /** The welcome email after sign-up. DRAFT wording, to be agreed with the team. Only real features, nothing invented. */
+  /**
+   * The welcome email after sign-up: a short personal letter from the team (agreed with the team 2026-11-28: personal,
+   * no team names). The confirm button is inside it, so new people get one email instead of two.
+   */
   function welcomeEmail({ app, hi, link, base, unsub }) {
-    const subject = `Welcome to ${app}: your first 3 side quests`;
-    const steps = [
-      'Confirm your email (the button above).',
-      'Add the app to your home screen, so you find it again: the steps for your phone are under Help in the app.',
-      'Join one plan this week. Your plans and their chats are always in the Plans tab.',
-    ];
+    const name = hi.replace(/^Hi /, '').replace(/!$/, '');
+    const greet = name === 'Hi' ? 'Hi,' : `Hi ${name},`;
+    const lines = {
+      intro: `We’re students in Las Palmas, just like you.`,
+      why: `We made ${app} because a new city is easier when you have someone to go with: to the beach, a museum, or a guagua trip to Firgas.`,
+      confirm: 'First, one tap to confirm your email:',
+      plans: 'Then have a look at the plans. If nothing fits, make your own. One plan is enough to meet new people.',
+      reply: 'We read every reply, so if something doesn’t work or you have an idea, just answer this email.',
+    };
     return {
-      subject, preheader: 'Confirm your email and find your first plan in Las Palmas.',
-      text: `${hi}\n\nWelcome to ${app}! Here you find other students in Las Palmas to do things with.\n\nFirst, confirm your email within 48 hours:\n${link}\n\nYour first 3 side quests:\n${steps.map((x, i) => `${i + 1}. ${x}`).join('\n')}\n\nFind a plan: ${base}/#/explore\n\nIdeas or something not working? Just reply to this email.\n\n${unsub ? `You asked for news about new plans and features. Stop them any time: ${unsub}\n\n` : ''}This only confirms your email address. It does not verify student status. If you did not sign up for ${app}, ignore this email.`,
+      subject: `${name === 'Hi' ? 'Hi' : `Hi ${name}`}, welcome from the ${app} team 👋`,
+      preheader: 'Confirm your email and find your first plan in Las Palmas.',
+      text: `${greet}\n\n${lines.intro}\n\n${lines.why}\n\n${lines.confirm}\n${link}\n\n${lines.plans}\n${base}/#/explore\n\n${lines.reply}\n\nUn abrazo,\nThe ${app} team\n\n${unsub ? `You asked for news about new plans and features. Stop them any time: ${unsub}\n\n` : ''}The confirm link only confirms your email address. It does not verify student status. If you did not sign up for ${app}, ignore this email.`,
       blocks: [
-        { p: hi }, { p: `Welcome to ${app}! Here you find other students in Las Palmas to do things with.` },
+        { p: greet }, { p: lines.intro }, { p: lines.why }, { p: lines.confirm },
         { button: { label: 'Confirm my email', url: link } },
-        { h: 'Your first 3 side quests' }, { list: steps },
-        { button: { label: 'Find a plan', url: `${base}/#/explore` } },
-        { p: 'Ideas or something not working? Just reply to this email.' },
+        { p: lines.plans }, { button: { label: 'See the plans', url: `${base}/#/explore`, dark: true } },
+        { p: lines.reply }, { html: `Un abrazo,<br>The ${escapeHtml(app)} team` },
         ...(unsub ? [{ small: `You asked for news about new plans and features. Stop them any time: ${unsub}` }] : []),
         { small: 'The confirm button only confirms your email address. It does not verify student status. If you did not sign up, ignore this email.' },
       ],

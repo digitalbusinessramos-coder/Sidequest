@@ -1385,7 +1385,7 @@ test('welcome email on sign-up holds the confirm link; news only with the ticked
   const { outbox } = await import('../server/email.js');
   const a = await user('Nora');
   const mail = outbox.filter((m) => m.to === a.email).pop();
-  assert.match(mail.subject, /^Welcome to /);
+  assert.match(mail.subject, /welcome from the /); assert.match(mail.html, /brand\/erasquest-logo-480.png/);
   assert.match(mail.text, /token=[\w-]+/); assert.match(mail.html, /Confirm my email/);
   assert.ok(!/unsubscribe/.test(mail.text), 'no news line without opt-in');
   assert.equal((await a.get('/me')).body.user.news, false, 'news is off unless ticked');

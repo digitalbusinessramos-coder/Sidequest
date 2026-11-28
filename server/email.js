@@ -75,11 +75,12 @@ const esc = (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replac
  */
 const linkify = (h) => h.replace(/https?:\/\/[^\s<]+/g, (u) => `<a href="${u}" style="color:#1d2b4f">${u}</a>`);
 
-export function htmlEmail({ appName, preheader = '', blocks, footer = '' }) {
+export function htmlEmail({ appName, preheader = '', blocks, footer = '', logoUrl = '' }) {
   const body = blocks.map((b) => {
     if (b.h) return `<h2 style="margin:22px 0 8px;font-size:18px;color:#1d2b4f">${esc(b.h)}</h2>`;
-    if (b.button) return `<p style="margin:20px 0"><a href="${esc(b.button.url)}" style="display:inline-block;background:#d9452b;color:#ffffff;text-decoration:none;font-weight:700;padding:13px 22px;border-radius:12px">${esc(b.button.label)}</a></p>`;
+    if (b.button) return `<p style="margin:20px 0"><a href="${esc(b.button.url)}" style="display:inline-block;background:${b.button.dark ? '#1d2b4f' : '#d9452b'};color:#ffffff;text-decoration:none;font-weight:700;padding:13px 22px;border-radius:12px">${esc(b.button.label)}</a></p>`;
     if (b.list) return `<ol style="margin:8px 0 8px 20px;padding:0">${b.list.map((x) => `<li style="margin:6px 0">${esc(x)}</li>`).join('')}</ol>`;
+    if (b.html) return `<p style="margin:10px 0">${b.html}</p>`; // trusted, already-escaped markup only
     if (b.small) return `<p style="margin:10px 0;font-size:13px;color:#5b6478">${linkify(esc(b.small))}</p>`;
     return `<p style="margin:10px 0">${esc(b.p)}</p>`;
   }).join('\n');
@@ -87,7 +88,9 @@ export function htmlEmail({ appName, preheader = '', blocks, footer = '' }) {
 <body style="margin:0;background:#fbf5ea;font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;color:#1d2b4f;font-size:16px;line-height:1.5">
 <span style="display:none;max-height:0;overflow:hidden">${esc(preheader)}</span>
 <div style="max-width:520px;margin:0 auto;padding:24px 18px">
-<div style="font-weight:800;font-size:22px;letter-spacing:.5px;margin-bottom:12px">${esc(appName)}</div>
+${logoUrl
+    ? `<div style="text-align:center;margin:4px 0 14px"><img src="${esc(logoUrl)}" width="240" alt="${esc(appName)} · Las Palmas" style="width:240px;max-width:80%;height:auto;border:0"></div>`
+    : `<div style="font-weight:800;font-size:22px;letter-spacing:.5px;margin-bottom:12px">${esc(appName)}</div>`}
 <div style="background:#ffffff;border-radius:16px;padding:22px 20px">${body}</div>
 <p style="font-size:12px;color:#5b6478;margin:16px 4px">${footer}</p>
 </div></body></html>`;
