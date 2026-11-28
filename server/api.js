@@ -37,7 +37,7 @@ const languageList = (v) => list(v, null, 12).map((x) => LANGUAGES.find((l) => l
 // Flags for the bio: two-letter region codes (countries and territories, e.g. IC for the Canary Islands). Purely decorative.
 const flagList = (v) => list(v, null, 8).map((x) => x.toUpperCase()).filter((x) => /^[A-Z]{2}$/.test(x));
 const REVISION = (process.env.RAILWAY_GIT_COMMIT_SHA || process.env.GIT_COMMIT || 'local').slice(0, 7);
-const RELEASE = 'live-12-date-suggestions';
+const RELEASE = 'live-13-floor-feedback';
 const TIME_MODES = ['exact', 'window', 'tbd'];
 const DAY_MODES = ['day', 'weekend', 'week', 'flex'];
 // "Hasn't started yet" in SQL. Only an exact time is a real start; a plan whose day or time is still to be agreed stores a
@@ -229,8 +229,14 @@ ${row(img('android-menu', 'Menu ⋮') + arrow + img('android-install', 'Install 
     return v;
   })();
   const photoKey = (uid, v) => crypto.createHmac('sha256', photoSecret).update(`${uid}:${v}`).digest('base64url').slice(0, 22);
+  // Team members get a small "Erasquest team" badge wherever their name appears. Looked up at most every 30 seconds.
+  let teamCache = { at: 0, ids: new Set() };
+  const teamSet = () => {
+    if (Date.now() - teamCache.at > 30e3) teamCache = { at: Date.now(), ids: new Set(teamIds()) };
+    return teamCache.ids;
+  };
   const personSummary = (p) => p && ({
-    id: p.user_id, first_name: p.first_name || 'Someone', is_demo: !!p.is_demo, is_guest: !!p.is_guest, avatar_hue: p.avatar_hue,
+    id: p.user_id, first_name: p.first_name || 'Someone', is_demo: !!p.is_demo, is_guest: !!p.is_guest, avatar_hue: p.avatar_hue, team: teamSet().has(p.user_id),
     photo: p.photo_v ? `/api/users/${p.user_id}/photo?v=${p.photo_v}&k=${photoKey(p.user_id, p.photo_v)}` : null,
     languages: J(p.languages), role: p.role,
   });
@@ -342,8 +348,9 @@ ${row(img('android-menu', 'Menu ⋮') + arrow + img('android-install', 'Install 
     // Friends who are going, like "followed by people you know". Only for students with an account, only people both sides connected with.
     if (!guest && viewerId) {
       const friends = ctx.friends ?? friendIds(viewerId);
-      v.friends_going = friends.size ? db.prepare("SELECT user_id FROM memberships WHERE activity_id = ? AND status = 'accepted' ORDER BY updated_at").all(a.id)
-        .filter((r) => friends.has(r.user_id)).map((r) => personSummary(profileOf(r.user_id))) : [];
+      // The organiser counts too: a friend's own plan is a plan your friend is in.
+      v.friends_going = friends.size ? [a.organiser_id, ...db.prepare("SELECT user_id FROM memberships WHERE activity_id = ? AND status = 'accepted' ORDER BY updated_at").all(a.id).map((r) => r.user_id)]
+        .filter((id) => friends.has(id)).map((id) => personSummary(profileOf(id))) : [];
     }
     if (isOrg || m?.status === 'accepted') v.unread = unreadChat(a.id, viewerId);
     // Unread updates about this plan (someone joined, asked, changed the time…), so the plan itself can show it.
@@ -723,7 +730,18 @@ ${row(img('android-menu', 'Menu ⋮') + arrow + img('android-install', 'Install 
       // "Only people in my plans can see me": then only people sharing a plan (or already connected) can open the profile.
       if (!p.visible && !p.is_demo && !sharesPlan(req.user.id, id) && !(c && (c.status === 'accepted' || c.target_id === req.user.id))) fail(404, 'not_found', 'Profile not available.');
     }
-    res.json({ profile: publicProfile(p), blocked_by_me: false, connection: connectionView(c, req.user.id) });
+    // Their upcoming plans. Plans they organise are public in Explore anyway; plans they joined are only shown to friends
+    // (people both sides connected with), the same people who already see "friends going" on plan cards.
+    let plans = [];
+    if (id !== req.user.id && !p.is_demo) {
+      const friend = c?.status === 'accepted';
+      const rows = db.prepare(`SELECT * FROM activities a WHERE a.status = 'active' AND a.is_sample = 0 AND ${upcomingSql('a')}
+        AND (a.organiser_id = ? ${friend ? "OR a.id IN (SELECT activity_id FROM memberships WHERE user_id = ? AND status = 'accepted')" : ''}) LIMIT 30`)
+        .all(now(), id, ...(friend ? [id] : []));
+      const ctx = viewCtx(req.user);
+      plans = visibleFilter(rows, req.user.id).map((a) => ({ ...activityView(a, req.user.id, ctx), their_role: a.organiser_id === id ? 'organiser' : 'going' })).sort(comparePlans);
+    }
+    res.json({ profile: publicProfile(p), blocked_by_me: false, connection: connectionView(c, req.user.id), plans });
   });
 
   /** Both people are in the same plan: organiser, accepted, asked to join or invited. */
@@ -834,10 +852,11 @@ ${row(img('android-menu', 'Menu ⋮') + arrow + img('android-install', 'Install 
     const a = crypto.createHash('sha256').update(code).digest(); const b = crypto.createHash('sha256').update(want).digest();
     if (!want || want.length < 12 || !crypto.timingSafeEqual(a, b)) { securityLog('team_unlock_failed', { user: req.user.id, ip: req.ip }); fail(403, 'forbidden', 'That access code is not correct.'); }
     db.prepare('UPDATE users SET is_admin = 1 WHERE id = ?').run(req.user.id);
+    teamCache.at = 0;
     securityLog('team_unlock_ok', { user: req.user.id, ip: req.ip });
     res.json({ ok: true, admin: true });
   });
-  r.post('/team/leave', auth, (req, res) => { db.prepare('UPDATE users SET is_admin = 0 WHERE id = ?').run(req.user.id); res.json({ ok: true }); });
+  r.post('/team/leave', auth, (req, res) => { db.prepare('UPDATE users SET is_admin = 0 WHERE id = ?').run(req.user.id); teamCache.at = 0; res.json({ ok: true }); });
 
   // What a report is about, in a few words, with a link the team can open.
   function reportTarget(type, id) {
@@ -904,6 +923,7 @@ ${row(img('android-menu', 'Menu ⋮') + arrow + img('android-install', 'Install 
           counting_since: db.prepare('SELECT MIN(day) AS d FROM guest_steps').get().d };
       })(),
       notifications_on: n(`SELECT COUNT(DISTINCT s.user_id) AS n FROM push_subscriptions s JOIN users u ON u.id = s.user_id WHERE ${real}`),
+      ...successNumbers(real, notTeam),
       visitors: (() => {
         const days = Array.from({ length: 14 }, (_, i) => canaryDay(new Date(Date.now() - i * 864e5)));
         const uniq = (from) => n(`SELECT COUNT(DISTINCT user_id) AS n FROM ${visits} day >= ?`, from);
@@ -929,6 +949,64 @@ ${row(img('android-menu', 'Menu ⋮') + arrow + img('android-install', 'Install 
       })(),
     });
   });
+
+  /**
+   * Success numbers for the team, all from the app's own database (no outside trackers):
+   * - activation: accounts that created or joined at least one plan (the thing the app is for);
+   * - returning: accounts that opened the app on a later day than the day they signed up;
+   * - plans that got company: plans where at least one other person joined;
+   * - this week against last week, today against yesterday, and a 14-day table per day.
+   * Same exclusions as the rest of the page: examples, guests, test and team accounts.
+   */
+  function successNumbers(real, notTeam) {
+    const n = (sql, ...a) => db.prepare(sql).get(...a).n;
+    const dayOf = (iso) => canaryDay(new Date(iso));
+    const days = Array.from({ length: 14 }, (_, i) => canaryDay(new Date(Date.now() - i * 864e5)));
+    const realPlan = `a.is_sample = 0 AND ${real}`;
+    const since15 = new Date(Date.now() - 16 * 864e5).toISOString();
+    // Rows of the last ~2 weeks, bucketed by Canary day in JavaScript (the island changes clocks; SQLite doesn't know).
+    const bucket = (rows) => { const out = {}; for (const r of rows) { const d = dayOf(r.t); out[d] = (out[d] || 0) + 1; } return out; };
+    const signups = bucket(db.prepare(`SELECT u.created_at AS t FROM users u WHERE ${real} AND u.created_at > ?`).all(since15));
+    const plansMade = bucket(db.prepare(`SELECT a.created_at AS t FROM activities a JOIN users u ON u.id = a.organiser_id WHERE ${realPlan} AND a.created_at > ?`).all(since15));
+    // A join counts on the day the person got in (accepted). Organisers are not counted as joining their own plan.
+    const joinsMade = bucket(db.prepare(`SELECT m.updated_at AS t FROM memberships m JOIN activities a ON a.id = m.activity_id JOIN users u ON u.id = m.user_id
+      WHERE m.status = 'accepted' AND a.is_sample = 0 AND ${real} AND m.updated_at > ?`).all(since15));
+    const msgs = bucket(db.prepare(`SELECT x.created_at AS t FROM messages x JOIN users u ON u.id = x.user_id WHERE x.kind = 'user' AND ${real} AND x.created_at > ?`).all(since15));
+    const dmsSent = bucket(db.prepare(`SELECT x.created_at AS t FROM direct_messages x JOIN users u ON u.id = x.sender_id WHERE ${real} AND x.created_at > ?`).all(since15));
+    const conns = bucket(db.prepare(`SELECT c.responded_at AS t FROM connections c JOIN users u ON u.id = c.requester_id JOIN users u2 ON u2.id = c.target_id
+      WHERE c.status = 'accepted' AND c.responded_at IS NOT NULL AND ${real} AND u2.is_test = 0 AND u2.is_demo = 0 AND c.responded_at > ?`).all(since15));
+    const sumDays = (b, from, to) => days.filter((d) => d >= from && d <= to).reduce((x, d) => x + (b[d] || 0), 0);
+    const w = (b) => ({ this_week: sumDays(b, days[6], days[0]), last_week: sumDays(b, days[13], days[7]), today: b[days[0]] || 0, yesterday: b[days[1]] || 0 });
+    const visitsBy = (day) => n(`SELECT COUNT(*) AS n FROM daily_visits WHERE ${notTeam('user_id')} AND day = ?`, day);
+    const visitsRange = (from, to) => n(`SELECT COUNT(DISTINCT user_id) AS n FROM daily_visits WHERE ${notTeam('user_id')} AND day >= ? AND day <= ?`, from, to);
+
+    const accounts = n(`SELECT COUNT(*) AS n FROM users u WHERE ${real}`);
+    const activeIn = `(u.id IN (SELECT organiser_id FROM activities WHERE is_sample = 0) OR u.id IN (SELECT user_id FROM memberships WHERE status = 'accepted'))`;
+    const activated = n(`SELECT COUNT(*) AS n FROM users u WHERE ${real} AND ${activeIn}`);
+    // Returning: visited on a day after their sign-up day (visits are only kept since visitor counting started).
+    const accRows = db.prepare(`SELECT u.id, u.created_at FROM users u WHERE ${real}`).all();
+    const visitDays = db.prepare(`SELECT user_id, day FROM daily_visits WHERE kind = 'account' AND ${notTeam('user_id')}`).all();
+    const byUser = new Map();
+    for (const v of visitDays) { if (!byUser.has(v.user_id)) byUser.set(v.user_id, []); byUser.get(v.user_id).push(v.day); }
+    const returned = accRows.filter((u) => (byUser.get(u.id) || []).some((d) => d > dayOf(u.created_at))).length;
+    const returning7 = accRows.filter((u) => (byUser.get(u.id) || []).some((d) => d >= days[6] && d > dayOf(u.created_at))).length;
+    const plansTotal = n(`SELECT COUNT(*) AS n FROM activities a JOIN users u ON u.id = a.organiser_id WHERE ${realPlan}`);
+    const withCompany = n(`SELECT COUNT(*) AS n FROM activities a JOIN users u ON u.id = a.organiser_id WHERE ${realPlan}
+      AND EXISTS (SELECT 1 FROM memberships m JOIN users mu ON mu.id = m.user_id WHERE m.activity_id = a.id AND m.status = 'accepted' AND mu.is_test = 0)`);
+    const pct = (a, b) => (b ? Math.round((a / b) * 100) : null);
+    return {
+      success: {
+        visitors: { today: visitsBy(days[0]), yesterday: visitsBy(days[1]), this_week: visitsRange(days[6], days[0]), last_week: visitsRange(days[13], days[7]) },
+        signups: w(signups), plans_created: w(plansMade), joins: w(joinsMade), chat_messages: w(msgs), private_messages: w(dmsSent), connections: w(conns),
+        activation: { activated, accounts, pct: pct(activated, accounts) },
+        returning: { ever: returned, last_7_days: returning7, accounts, pct: pct(returned, accounts) },
+        plans_with_company: { plans: withCompany, total: plansTotal, pct: pct(withCompany, plansTotal) },
+        // Visitors who became accounts this week: new accounts / different people who opened the app.
+        signup_rate_7d: pct(sumDays(signups, days[6], days[0]), visitsRange(days[6], days[0])),
+        daily: days.map((d) => ({ day: d, visitors: visitsBy(d), signups: signups[d] || 0, plans: plansMade[d] || 0, joins: joinsMade[d] || 0, messages: (msgs[d] || 0) + (dmsSent[d] || 0) })),
+      },
+    };
+  }
 
   // Every real account, for the team: what other students can already see, plus activity counts and last visit day.
   r.get('/team/profiles', auth, (req, res) => {
@@ -1041,7 +1119,8 @@ ${row(img('android-menu', 'Menu ⋮') + arrow + img('android-install', 'Install 
     v.participants = insider ? accepted.map((m) => ({ ...personSummary(profileOf(m.user_id)), hidden: blocked.has(m.user_id) })) : null;
     if (isOrg) {
       const rows = db.prepare("SELECT * FROM memberships WHERE activity_id = ? AND status IN ('pending','invited') ORDER BY created_at").all(a.id);
-      v.requests = rows.filter((m) => !blocked.has(m.user_id)).map((m) => ({ user: publicProfile(profileOf(m.user_id)), status: m.status, message: m.message, created_at: m.created_at }));
+      v.requests = rows.filter((m) => !blocked.has(m.user_id)).map((m) => ({ user: publicProfile(profileOf(m.user_id)), status: m.status, message: m.message, created_at: m.created_at,
+        invited_by: m.invited_by && m.invited_by !== a.organiser_id ? { id: m.invited_by, first_name: nameOf(m.invited_by) } : null }));
     }
     const mine = membershipOf(a.id, uid);
     if (mine) v.my_message = mine.message;
@@ -1299,43 +1378,73 @@ ${row(img('android-menu', 'Menu ⋮') + arrow + img('android-install', 'Install 
   });
 
   /**
-   * Invitations are only allowed to people who opted in: they saved a matching wish, or said they are looking
-   * for company for the linked event. This stops the app being used to message strangers out of the blue.
+   * Who can be invited: anyone visible in Buddies, and the inviter's own friends (connections both accepted),
+   * even if those chose "Only people in my plans can see me". They always decide themselves whether to join.
    */
-  function inviteEligible(a, targetId) {
-    // Since release 2 anyone who is visible in Buddies can be invited to a specific plan. They decide whether to join.
+  function inviteEligible(a, targetId, inviterId) {
     const tp = profileOf(targetId);
-    return !!tp && !!tp.visible && !!tp.onboarded && !tp.is_guest && !tp.is_demo && tp.first_name !== 'Deleted user' && tp.city_id === a.city_id;
+    if (!tp || !tp.onboarded || tp.is_guest || tp.is_demo || tp.first_name === 'Deleted user' || tp.city_id !== a.city_id) return false;
+    return !!tp.visible || friendIds(inviterId).has(targetId);
   }
 
-  function invite(a, organiserId, targetId) {
-    if (targetId === organiserId) fail(400, 'own', 'You cannot invite yourself.');
+  /** The organiser, or someone already confirmed in the plan, can invite. */
+  const canInvite = (a, uid) => a.organiser_id === uid || membershipOf(a.id, uid)?.status === 'accepted';
+
+  function invite(a, inviterId, targetId) {
+    if (targetId === inviterId) fail(400, 'own', 'You cannot invite yourself.');
+    if (!canInvite(a, inviterId)) fail(403, 'forbidden', 'Join this plan first, then you can invite friends.');
     if (a.status === 'cancelled' || isPast(a)) fail(409, 'state', 'This activity is not open.');
-    if (blockedSet(organiserId).has(targetId)) fail(404, 'not_found', 'This person is not available.');
-    if (!inviteEligible(a, targetId)) fail(403, 'not_eligible', 'This person cannot be invited right now.');
-    // A brake on mass invitations: at most 30 a day per organiser.
-    const sent = db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE actor_id = ? AND kind = 'invited' AND created_at > ?").get(organiserId, new Date(Date.now() - 864e5).toISOString()).n;
+    if (targetId === a.organiser_id) fail(409, 'duplicate', 'They are already invited or going.');
+    const bl = blockedSet(inviterId);
+    if (bl.has(targetId) || blockedSet(a.organiser_id).has(targetId)) fail(404, 'not_found', 'This person is not available.');
+    if (!inviteEligible(a, targetId, inviterId)) fail(403, 'not_eligible', 'This person cannot be invited right now.');
+    // A brake on mass invitations: at most 30 a day per person.
+    const sent = db.prepare("SELECT COUNT(*) AS n FROM notifications WHERE actor_id = ? AND kind = 'invited' AND created_at > ?").get(inviterId, new Date(Date.now() - 864e5).toISOString()).n;
     if (sent >= 30) fail(429, 'rate', 'You sent a lot of invitations today. Please try again tomorrow.');
     if (isFull(a)) fail(409, 'full', 'This activity is full.');
     const m = membershipOf(a.id, targetId);
     if (m) {
-      if (m.status === 'pending') fail(409, 'pending', 'They already asked to join. Accept their request instead.');
+      if (m.status === 'pending') fail(409, 'pending', a.organiser_id === inviterId ? 'They already asked to join. Accept their request instead.' : 'They already asked to join.');
       if (['invited', 'accepted'].includes(m.status)) fail(409, 'duplicate', 'They are already invited or going.');
       if (['declined', 'removed'].includes(m.status)) fail(403, 'not_allowed', 'You cannot invite this person again for this activity.');
-      db.prepare("UPDATE memberships SET status='invited', message='', created_at=?, updated_at=? WHERE id=?").run(now(), now(), m.id);
+      db.prepare("UPDATE memberships SET status='invited', message='', invited_by=?, created_at=?, updated_at=? WHERE id=?").run(inviterId, now(), now(), m.id);
     } else {
-      db.prepare("INSERT INTO memberships (activity_id, user_id, status) VALUES (?, ?, 'invited')").run(a.id, targetId);
+      db.prepare("INSERT INTO memberships (activity_id, user_id, status, invited_by) VALUES (?, ?, 'invited', ?)").run(a.id, targetId, inviterId);
     }
-    notify(targetId, 'invited', a.id, organiserId);
+    notify(targetId, 'invited', a.id, inviterId);
   }
 
   r.post('/activities/:id/invite', auth, (req, res) => {
-    tx(db, () => invite(ownActivity(req), req.user.id, Number(req.body.userId)));
+    requireAccount(req);
+    tx(db, () => invite(getActivity(req.params.id), req.user.id, Number(req.body.userId)));
     res.status(201).json({ ok: true });
   });
 
+  /** People you could invite to this plan: your friends first, then other students in Buddies, each with where they stand. */
+  r.get('/activities/:id/invite-candidates', auth, (req, res) => {
+    requireAccount(req);
+    const a = getActivity(req.params.id);
+    const uid = req.user.id;
+    if (!canInvite(a, uid)) fail(403, 'forbidden', 'Join this plan first, then you can invite friends.');
+    const bl = new Set([...blockedSet(uid), ...blockedSet(a.organiser_id)]);
+    const tests = hideTests(uid);
+    const friends = friendIds(uid);
+    const statusOf = (id) => {
+      if (id === a.organiser_id) return 'going';
+      const m = membershipOf(a.id, id);
+      if (!m) return null;
+      return { accepted: 'going', invited: 'invited', pending: 'asked', declined: 'not_allowed', removed: 'not_allowed' }[m.status] || null;
+    };
+    const view = (p) => ({ ...personSummary(p), status: statusOf(p.user_id) });
+    const friendRows = [...friends].map((id) => profileOf(id)).filter((p) => p && p.first_name !== 'Deleted user' && !bl.has(p.user_id) && !tests.has(p.user_id));
+    const others = db.prepare(`SELECT p.*, u.is_demo, u.is_guest FROM profiles p JOIN users u ON u.id = p.user_id
+      WHERE p.city_id = ? AND p.visible = 1 AND p.onboarded = 1 AND u.is_guest = 0 AND u.is_demo = 0 AND p.user_id != ? AND p.first_name != 'Deleted user' ORDER BY p.first_name LIMIT 300`).all(a.city_id, uid)
+      .filter((p) => !friends.has(p.user_id) && !bl.has(p.user_id) && !tests.has(p.user_id));
+    res.json({ friends: friendRows.map(view).sort((x, y) => x.first_name.localeCompare(y.first_name)), others: others.map(view), full: isFull(a) });
+  });
+
   r.post('/activities/:id/invitation/:action', auth, (req, res) => {
-    tx(db, () => {
+    const status = tx(db, () => {
       const a = getActivity(req.params.id);
       const m = membershipOf(a.id, req.user.id);
       if (!m || m.status !== 'invited') fail(409, 'state', 'There is no open invitation.');
@@ -1343,14 +1452,24 @@ ${row(img('android-menu', 'Menu ⋮') + arrow + img('android-install', 'Install 
         if (a.status === 'cancelled' || isPast(a)) fail(409, 'state', 'This activity is no longer open.');
         requireAccount(req);
         if (isFull(a)) fail(409, 'full', 'Sorry, the activity filled up.');
+        // Invited by a friend to a plan where the organiser accepts people: it becomes a request the organiser decides on.
+        const byMember = m.invited_by && m.invited_by !== a.organiser_id;
+        if (byMember && a.join_mode !== 'open') {
+          db.prepare("UPDATE memberships SET status='pending', message=?, updated_at=? WHERE id=?").run(`Invited by ${nameOf(m.invited_by)}`, now(), m.id);
+          notify(a.organiser_id, 'request_received', a.id, req.user.id);
+          return 'pending';
+        }
         db.prepare("UPDATE memberships SET status='accepted', updated_at=? WHERE id=?").run(now(), m.id);
-        systemMsg(a.id, `${nameOf(req.user.id)} accepted the invitation and joined.`);
+        systemMsg(a.id, byMember ? `${nameOf(req.user.id)} joined, invited by ${nameOf(m.invited_by)}.` : `${nameOf(req.user.id)} accepted the invitation and joined.`);
         notify(a.organiser_id, 'invite_accepted', a.id, req.user.id);
+        if (byMember) notify(m.invited_by, 'invite_accepted', a.id, req.user.id);
+        return 'accepted';
       } else if (req.params.action === 'decline') {
         db.prepare("UPDATE memberships SET status='withdrawn', updated_at=? WHERE id=?").run(now(), m.id);
+        return 'withdrawn';
       } else fail(400, 'invalid', 'Unknown action.');
     });
-    res.json({ ok: true });
+    res.json({ ok: true, status });
   });
 
   // ---------- chat ----------
@@ -1677,8 +1796,15 @@ ${row(img('android-menu', 'Menu ⋮') + arrow + img('android-install', 'Install 
       AND m.status IN ('pending','accepted','invited','left','removed','declined')`).all(uid, uid);
     const out = { organising: [], confirmed: [], waiting: [], invited: [], history: [] };
     const ctx = viewCtx(req.user);
+    // A plan that already happened today stays with your plans until the end of the day (marked "Earlier today").
+    const localDay = (iso, tz) => utcToLocalInput(iso, tz).slice(0, 10);
     for (const a of rows) {
       const v = activityView(a, uid, ctx);
+      if (v.state === 'past' && (!a.mstatus || a.mstatus === 'accepted') && localDay(v.ends_at, v.timezone) === localDay(now(), v.timezone)) {
+        v.ended_today = true;
+        (a.mstatus ? out.confirmed : out.organising).push(v);
+        continue;
+      }
       const done = v.state === 'past' || v.state === 'cancelled';
       if (done || ['left', 'removed', 'declined'].includes(a.mstatus)) {
         if (a.mstatus === 'declined' && !done) continue; // a declined request is not a plan; hide it quietly
@@ -1695,6 +1821,41 @@ ${row(img('android-menu', 'Menu ⋮') + arrow + img('android-install', 'Install 
       AND datetime(e.starts_at, '+' || e.duration_min || ' minutes') > datetime('now') ORDER BY e.starts_at`).all(uid)
       .map((e) => { const { _seekers, ...v } = eventView(e, uid); return v; });
     res.json(out);
+  });
+
+  // ---------- all my chats in one place ----------
+  // Every plan chat you can read (organiser or confirmed), plus private chats with friends. Newest message first.
+  // Plans that ended more than 14 days ago drop out of the list (their chat stays readable from the plan).
+  r.get('/chats', auth, (req, res) => {
+    const uid = req.user.id;
+    const bl = blockedSet(uid);
+    const cutoff = Date.now() - 14 * 864e5;
+    const acts = db.prepare(`SELECT * FROM activities WHERE organiser_id = ? OR id IN (SELECT activity_id FROM memberships WHERE user_id = ? AND status = 'accepted')`).all(uid, uid)
+      .filter((a) => endOf(a) > cutoff);
+    const plans = acts.map((a) => {
+      const last = db.prepare(`SELECT body, kind, user_id, created_at FROM messages WHERE activity_id = ? ${bl.size ? `AND (user_id IS NULL OR user_id NOT IN (${[...bl].map(Number).join(',')}))` : ''} ORDER BY id DESC LIMIT 1`).get(a.id);
+      const city = cityById(a.city_id);
+      const going = goingCount(a.id);
+      return {
+        type: 'plan', id: a.id, href: `#/activity/${a.id}/chat`, title: a.title, category: a.category, emoji: a.emoji || '',
+        photo: a.photo_mime ? `/api/activities/${a.id}/photo?v=${a.photo_v || 0}` : null,
+        state: a.status === 'cancelled' ? 'cancelled' : isPast(a) ? 'past' : 'open', organiser: a.organiser_id === uid,
+        when: { starts_at: a.starts_at, ends_at: new Date(endOf(a)).toISOString(), time_mode: a.time_mode || 'exact', time_window: a.time_window || null, day_mode: a.day_mode || 'day', timezone: city.timezone,
+          day: utcToLocalInput(a.starts_at, city.timezone).slice(0, 10), last_day: (a.day_mode || 'day') !== 'day' ? utcToLocalInput(a.ends_at, city.timezone).slice(0, 10) : null },
+        people: going, unread: unreadChat(a.id, uid),
+        last: last ? { body: last.body.slice(0, 90), system: last.kind === 'system', mine: last.user_id === uid, name: last.kind === 'user' && last.user_id !== uid ? nameOf(last.user_id) : null, created_at: last.created_at } : null,
+        at: last?.created_at || a.created_at,
+      };
+    });
+    const dms = myConnections(uid).map((c) => {
+      const other = c.requester_id === uid ? c.target_id : c.requester_id;
+      const last = db.prepare('SELECT body, sender_id, created_at FROM direct_messages WHERE connection_id = ? ORDER BY id DESC LIMIT 1').get(c.id);
+      if (!last) return null; // a friend you never wrote to is in Buddies, not in the chat list
+      return { type: 'dm', id: c.id, href: `#/dm/${c.id}`, person: personSummary(profileOf(other)), unread: unreadDm(c.id, uid),
+        last: { body: last.body.slice(0, 90), mine: last.sender_id === uid, created_at: last.created_at }, at: last.created_at };
+    }).filter(Boolean);
+    const chats = [...plans, ...dms].sort((x, y) => (y.unread > 0) - (x.unread > 0) || String(y.at).localeCompare(String(x.at)));
+    res.json({ chats });
   });
 
   // ---------- events (official or sample events; we never handle registration) ----------

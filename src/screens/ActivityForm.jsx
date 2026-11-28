@@ -41,7 +41,6 @@ export default function ActivityForm({ editId, query = {} }) {
   const [loadErr, setLoadErr] = useState(null);
   const [err, setErr] = useState('');
   const [busy, setBusy] = useState(false);
-  const [more, setMore] = useState(false);
   const [photo, setPhoto] = useState(null);
   const [cropFile, setCropFile] = useState(null);
   const fileInput = useRef(null);
@@ -55,7 +54,6 @@ export default function ActivityForm({ editId, query = {} }) {
     rawApi.get(`/activities/${editId}`).then(({ activity: a }) => {
       if (a.my_status !== 'organiser') throw Object.assign(new Error(tx('Only the organiser can edit this activity.')), { status: 403 });
       setV(fromActivity(a));
-      setMore(true);
     }).catch(setLoadErr);
   }, [editId]);
 
@@ -226,10 +224,10 @@ export default function ActivityForm({ editId, query = {} }) {
           </div>
         )}
 
-        {!more ? (
-          <button type="button" className="btn btn-ghost" onClick={() => setMore(true)} aria-expanded="false"><Icon name="plus" size={16} />{tx('More details (optional): exact meeting point, cost, group size…')}</button>
-        ) : (
-          <div className="stack more-details">
+        {/* All details are on the form straight away (people didn't open a "More details" button, so cost and group size were missed). */}
+        <div className="stack more-details">
+            <h2 className="create-sub">{tx('Details (optional)')}</h2>
+            <p className="hint" style={{ marginTop: -6 }}>{tx('Only what you fill in is shown on the plan.')}</p>
             <label className="field"><span>{tx('Exact meeting point (optional)')}</span>
               <input className="input" maxLength={200} value={v.meeting_point} onChange={(e) => set({ meeting_point: e.target.value })} placeholder={tx('e.g. In front of the café at the north end of the beach')} />
               <span className="hint">{tx('Only confirmed participants see this. You can also agree on it in the private plan chat.')}</span>
@@ -291,7 +289,6 @@ export default function ActivityForm({ editId, query = {} }) {
               <span><strong>{tx('Beginners welcome')}</strong><br /><span className="hint">{tx('For sports, hikes and similar: no experience or special equipment needed.')}</span></span>
             </label>
           </div>
-        )}
 
         {err && <div className="form-error" role="alert">{err}</div>}
         <button className="btn btn-primary btn-block btn-lg" disabled={busy}>{editId ? tx('Save changes') : tx('Publish plan')}</button>

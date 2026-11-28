@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { t, tx } from '../i18n.js';
-import { ActivityCard, Avatar, ErrorState, Icon, Loading, Sheet, useApp } from '../components.jsx';
+import { ActivityCard, Avatar, ErrorState, Icon, Loading, Sheet, TeamBadge, useApp } from '../components.jsx';
 import { ROLE_LABEL } from './Person.jsx';
 import { fmtPlanWhen, useApi } from '../util.js';
 import { categoryLabel } from '../../shared/catalog.js';
@@ -116,7 +116,7 @@ export default function Buddies() {
                   <a href={`#/person/${p.id}`} className="person-card-top">
                     <Avatar person={p} size="lg" />
                     <div style={{ minWidth: 0 }}>
-                      <strong className="person-name">{p.first_name}</strong>
+                      <strong className="person-name">{p.first_name}</strong>{p.team && <> <TeamBadge small /></>}
                       <div className="tiny muted">{tx(ROLE_LABEL[p.role] || 'Student')}{stayText(p) ? ` · ${stayText(p)}` : ''}</div>
                     </div>
                   </a>

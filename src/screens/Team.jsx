@@ -134,6 +134,68 @@ function Profiles() {
   );
 }
 
+/** Change against the period before, in words and with an arrow. Nothing is coloured as good or bad: small numbers swing a lot. */
+function Delta({ now, before, label }) {
+  const d = now - before;
+  return <span className="tiny muted">{d === 0 ? tx('same as {period}', { period: label }) : tx(d > 0 ? '▲ {n} more than {period}' : '▼ {n} fewer than {period}', { n: Math.abs(d), period: label })}</span>;
+}
+
+function Tile({ title, value, sub, children }) {
+  return (
+    <div className="card card-pad stat-tile">
+      <span className="small muted">{title}</span>
+      <strong className="stat-value">{value}</strong>
+      {sub && <span className="tiny muted">{sub}</span>}
+      {children}
+    </div>
+  );
+}
+
+/** The success numbers: are people coming, signing up, doing plans together and coming back? */
+function Success({ s }) {
+  const dayLabel = (d) => new Date(`${d}T12:00:00Z`).toLocaleDateString(locale(), { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'UTC' });
+  const pct = (x) => (x == null ? '–' : `${x}%`);
+  const week = tx('last week'); const yday = tx('yesterday');
+  const max = Math.max(1, ...s.daily.map((d) => d.visitors));
+  return (
+    <div className="stack-sm">
+      <h3>{tx('How the app is doing')}</h3>
+      <p className="tiny muted">{tx('“This week” is the last 7 days including today; “last week” the 7 days before. Real people only.')}</p>
+      <div className="stat-grid">
+        <Tile title={tx('People who opened the app today')} value={s.visitors.today}><Delta now={s.visitors.today} before={s.visitors.yesterday} label={yday} /></Tile>
+        <Tile title={tx('People this week')} value={s.visitors.this_week}><Delta now={s.visitors.this_week} before={s.visitors.last_week} label={week} /></Tile>
+        <Tile title={tx('New accounts this week')} value={s.signups.this_week} sub={tx('Today {a} · yesterday {b}', { a: s.signups.today, b: s.signups.yesterday })}><Delta now={s.signups.this_week} before={s.signups.last_week} label={week} /></Tile>
+        <Tile title={tx('Visitors who created an account')} value={pct(s.signup_rate_7d)} sub={tx('New accounts this week ÷ people who opened the app this week')} />
+        <Tile title={tx('Activated accounts')} value={pct(s.activation.pct)} sub={tx('{a} of {b} accounts created or joined at least one plan', { a: s.activation.activated, b: s.activation.accounts })} />
+        <Tile title={tx('Accounts that came back')} value={pct(s.returning.pct)} sub={tx('{a} of {b} opened the app on a later day than they signed up · {c} this week', { a: s.returning.ever, b: s.returning.accounts, c: s.returning.last_7_days })} />
+        <Tile title={tx('Plans created this week')} value={s.plans_created.this_week} sub={tx('Today {a} · yesterday {b}', { a: s.plans_created.today, b: s.plans_created.yesterday })}><Delta now={s.plans_created.this_week} before={s.plans_created.last_week} label={week} /></Tile>
+        <Tile title={tx('People who joined a plan this week')} value={s.joins.this_week} sub={tx('Today {a} · yesterday {b}', { a: s.joins.today, b: s.joins.yesterday })}><Delta now={s.joins.this_week} before={s.joins.last_week} label={week} /></Tile>
+        <Tile title={tx('Plans that got company')} value={pct(s.plans_with_company.pct)} sub={tx('{a} of {b} plans had at least one other person join', { a: s.plans_with_company.plans, b: s.plans_with_company.total })} />
+        <Tile title={tx('Chat messages this week')} value={s.chat_messages.this_week + s.private_messages.this_week} sub={tx('{a} in plan chats · {b} between friends. Only counted, never read.', { a: s.chat_messages.this_week, b: s.private_messages.this_week })} />
+        <Tile title={tx('New friend connections this week')} value={s.connections.this_week}><Delta now={s.connections.this_week} before={s.connections.last_week} label={week} /></Tile>
+      </div>
+      <table className="visits-table">
+        <caption className="tiny muted" style={{ textAlign: 'left' }}>{tx('Last 14 days, day by day.')}</caption>
+        <thead><tr><th scope="col">{tx('Day')}</th><th scope="col">{tx('People')}</th><th scope="col">{tx('New accounts')}</th><th scope="col">{tx('Plans')}</th><th scope="col">{tx('Joins')}</th><th scope="col">{tx('Messages')}</th></tr></thead>
+        <tbody>{s.daily.map((d) => (
+          <tr key={d.day}><th scope="row" style={{ whiteSpace: 'nowrap' }}>{dayLabel(d.day)}</th>
+            <td><span className="bar" style={{ width: `${(d.visitors / max) * 40}px` }} aria-hidden="true" /> {d.visitors}</td><td>{d.signups}</td><td>{d.plans}</td><td>{d.joins}</td><td>{d.messages}</td></tr>
+        ))}</tbody>
+      </table>
+      <details className="card card-pad small">
+        <summary><strong>{tx('What these numbers mean')}</strong></summary>
+        <ul className="stack-sm" style={{ paddingLeft: 18, marginBottom: 0 }}>
+          <li>{tx('Activated: the account created a plan or got into one (joined, or was accepted). That is what the app is for, so it is the main success number.')}</li>
+          <li>{tx('Came back: the account opened the app on a later day than the day it was created. Visits are only known since visitor counting started.')}</li>
+          <li>{tx('Plans that got company: at least one other real person joined. A plan nobody joined did not bring people together.')}</li>
+          <li>{tx('Joins are counted on the day the person got in. Messages are only counted per day; nobody on the team reads them here.')}</li>
+          <li>{tx('Left out everywhere: example content, guests (until they create an account), test accounts and team accounts.')}</li>
+        </ul>
+      </details>
+    </div>
+  );
+}
+
 function Numbers() {
   const { data, error, loading, reload } = useApi('/team/numbers');
   if (loading && !data) return <Loading rows={1} />;
@@ -144,6 +206,7 @@ function Numbers() {
   const rows = [['Accounts', data.accounts], ['New accounts in the last 7 days', data.accounts_7d], ['Plans created', data.plans], ['Upcoming plans', data.plans_upcoming], ['Confirmed joins', data.joins]];
   return (
     <div className="stack-sm">
+      {data.success && <Success s={data.success} />}
       <h3>{tx('Visitors')}</h3>
       <div className="card" style={{ padding: 0 }}>
         {[['People who opened the app today', v.today], ['People in the last 7 days', v.last_7_days], ['People in the last 30 days', v.last_30_days], ['App opens in the last 7 days', v.opens_7_days]]
@@ -193,8 +256,8 @@ function Numbers() {
 export default function Team() {
   const { api, reloadMe } = useApp();
   const status = useApi('/team/me');
-  const [tab, setTab] = useState('reports');
-  const tabs = [['reports', 'Reports'], ['feedback', 'Feedback'], ['profiles', 'Profiles'], ['numbers', 'Numbers']];
+  const [tab, setTab] = useState('numbers');
+  const tabs = [['numbers', 'Numbers'], ['reports', 'Reports'], ['feedback', 'Feedback'], ['profiles', 'Profiles']];
   const leave = async () => { await api.post('/team/leave'); try { localStorage.removeItem('sq_team_device'); } catch { /* private mode */ } await reloadMe(); status.reload(); };
   // Remember this browser as a team browser, so the team's own guest visits here are not counted in the numbers.
   if (status.data?.admin) { try { localStorage.setItem('sq_team_device', '1'); } catch { /* private mode */ } }

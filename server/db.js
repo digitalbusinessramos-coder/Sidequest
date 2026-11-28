@@ -96,6 +96,8 @@ function migrate(db) {
   db.exec('CREATE TABLE IF NOT EXISTS dm_reads (connection_id INTEGER NOT NULL, user_id INTEGER NOT NULL, last_read_id INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (connection_id, user_id))');
   // The day can be left open: 'day' (a chosen day), 'weekend', 'week' or 'flex' (in the next two weeks).
   if (!cols('activities').includes('day_mode')) db.exec("ALTER TABLE activities ADD COLUMN day_mode TEXT NOT NULL DEFAULT 'day'");
+  // Who sent an invitation: the organiser, or someone already in the plan who invited a friend.
+  if (!cols('memberships').includes('invited_by')) db.exec('ALTER TABLE memberships ADD COLUMN invited_by INTEGER')
   // Plans without a photo show an emoji the creator picked ('' = the category's emoji).
   if (!cols('activities').includes('emoji')) db.exec("ALTER TABLE activities ADD COLUMN emoji TEXT NOT NULL DEFAULT ''");
   // Visitor counts for the team: who opened the app on which day (Canary date), and how many times. No outside trackers, no IPs.

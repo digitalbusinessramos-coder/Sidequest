@@ -70,6 +70,7 @@ export default function Help() {
             <InstallSteps />
           </section>
         )}
+        <a className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }} href="#/install"><Icon name="install" size={16} />{tx('How to install the app on any phone or computer')}</a>
 
         <section className="stack-sm" aria-labelledby="em-h" id="emergencies">
           <h2 id="em-h" className="row"><Icon name="shield" />{tx('Help and emergencies')}</h2>

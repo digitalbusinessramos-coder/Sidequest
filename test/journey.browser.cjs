@@ -34,7 +34,6 @@ async function signUpInSheet(page, name) {
     await host.getByRole('radio', { name: 'Part of the day' }).click();
     await host.getByRole('button', { name: 'evening' }).click();
     await host.fill('#plan-area', 'Las Canteras');
-    await host.getByRole('button', { name: /More details/ }).click();
     await host.getByRole('button', { name: 'Set a limit' }).click();
     await host.getByLabel('Maximum number of people, including you').fill('2');
     await host.fill('input[placeholder^="e.g. In front of the café"]', 'QA: by the lifeguard tower');

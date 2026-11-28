@@ -1381,6 +1381,102 @@ test('categories: a plan created with a chosen category shows up under that cate
   assert.ok(!(await u.get('/activities?city=las-palmas&category=coffee')).body.activities.some((x) => x.id === r.body.id));
 });
 
+async function befriend(a, b) {
+  assert.equal((await a.post(`/users/${b.id}/connect`, {})).status, 201);
+  const c = (await b.get('/connections')).body.incoming.find((x) => x.person.id === a.id);
+  assert.equal((await b.post(`/connections/${c.id}/accept`)).status, 200);
+}
+
+test('invites: someone in a plan can invite a friend; in an "ask to join" plan the organiser still decides', async () => {
+  const org = await user('Olga'); const mem = await user('Mia'); const fr = await user('Femi', { visible: false }); const out = await user('Otto');
+  await befriend(mem, fr);
+  const a = await makeActivity(org, { join_mode: 'request' });
+  // Not in the plan yet: no inviting.
+  assert.equal((await mem.post(`/activities/${a}/invite`, { userId: fr.id })).status, 403);
+  await mem.post(`/activities/${a}/requests`, { message: 'hi' });
+  await org.post(`/activities/${a}/members/${mem.id}/accept`);
+  // Candidates: the friend is listed first even though their profile is hidden from Buddies.
+  const cand = (await mem.get(`/activities/${a}/invite-candidates`)).body;
+  assert.deepEqual(cand.friends.map((p) => p.id), [fr.id]);
+  assert.ok(cand.others.some((p) => p.id === org.id && p.status === 'going') || !cand.others.some((p) => p.id === org.id));
+  assert.equal((await out.get(`/activities/${a}/invite-candidates`)).status, 403);
+  assert.equal((await mem.post(`/activities/${a}/invite`, { userId: fr.id })).status, 201);
+  assert.equal((await mem.post(`/activities/${a}/invite`, { userId: fr.id })).status, 409, 'no double invitation');
+  const note = (await fr.get('/notifications')).body.notifications.find((x) => x.kind === 'invited');
+  assert.equal(note.actor.id, mem.id);
+  // Accepting turns into a request because the organiser accepts people for this plan.
+  const acc = await fr.post(`/activities/${a}/invitation/accept`);
+  assert.equal(acc.body.status, 'pending');
+  const reqs = (await org.get(`/activities/${a}`)).body.activity.requests;
+  const r = reqs.find((x) => x.user.id === fr.id);
+  assert.equal(r.status, 'pending'); assert.equal(r.invited_by.id, mem.id);
+  // In a plan anyone can join, the invited friend is in straight away.
+  const b = await makeActivity(org, { join_mode: 'open' });
+  await mem.post(`/activities/${b}/requests`, {});
+  assert.equal((await mem.post(`/activities/${b}/invite`, { userId: fr.id })).status, 201);
+  assert.equal((await fr.post(`/activities/${b}/invitation/accept`)).body.status, 'accepted');
+  assert.equal((await fr.get(`/activities/${b}`)).body.activity.my_status, 'accepted');
+});
+
+test('chats: one list with plan chats and friends, unread first', async () => {
+  const org = await user('Cleo'); const mem = await user('Dani');
+  const a = await makeActivity(org, { join_mode: 'open' });
+  await mem.post(`/activities/${a}/requests`, {});
+  await org.post(`/activities/${a}/messages`, { body: 'Hola!' });
+  const list = (await mem.get('/chats')).body.chats;
+  const c = list.find((x) => x.type === 'plan' && x.id === a);
+  assert.equal(c.unread, 1); assert.equal(c.last.body, 'Hola!'); assert.equal(c.last.name, 'Cleo');
+  assert.equal(list[0].unread > 0, true);
+  await mem.get(`/activities/${a}/messages`);
+  assert.equal((await mem.get('/chats')).body.chats.find((x) => x.id === a && x.type === 'plan').unread, 0);
+  // Someone not in the plan doesn't see it.
+  const other = await user('Eli');
+  assert.ok(!(await other.get('/chats')).body.chats.some((x) => x.type === 'plan' && x.id === a));
+});
+
+test('profiles: plans a friend is in; others only see plans the person organises', async () => {
+  const p = await user('Pia'); const f = await user('Finn'); const s = await user('Sam');
+  const host = await user('Hugo');
+  const own = await makeActivity(p, { join_mode: 'open' });
+  const joined = await makeActivity(host, { join_mode: 'open' });
+  await p.post(`/activities/${joined}/requests`, {});
+  await befriend(p, f);
+  const asFriend = (await f.get(`/users/${p.id}`)).body.plans.map((x) => x.id);
+  assert.ok(asFriend.includes(own) && asFriend.includes(joined));
+  const asOther = (await s.get(`/users/${p.id}`)).body.plans.map((x) => x.id);
+  assert.ok(asOther.includes(own)); assert.ok(!asOther.includes(joined), 'joined plans only for friends');
+});
+
+test('my plans: a plan that ended earlier today stays in My Plans, marked, until the day is over', async () => {
+  const u = await user('Tara');
+  const a = await makeActivity(u);
+  // Move it to "just finished": started an hour ago, ended a minute ago (skipped right after midnight, when that would be yesterday).
+  const nowLocal = new Intl.DateTimeFormat('en-GB', { timeZone: 'Atlantic/Canary', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' }).format(new Date());
+  if (nowLocal < '01:05') return;
+  db.prepare('UPDATE activities SET starts_at = ?, ends_at = ?, time_mode = ? WHERE id = ?').run(new Date(Date.now() - 3600e3).toISOString(), new Date(Date.now() - 60e3).toISOString(), 'exact', a);
+  const plans = (await u.get('/plans')).body;
+  const x = plans.organising.find((p) => p.id === a);
+  assert.ok(x, 'still with my plans'); assert.equal(x.ended_today, true); assert.equal(x.state, 'past');
+  assert.ok(!plans.history.some((p) => p.id === a));
+  // From yesterday: in history.
+  db.prepare('UPDATE activities SET starts_at = ?, ends_at = ? WHERE id = ?').run(new Date(Date.now() - 50 * 3600e3).toISOString(), new Date(Date.now() - 49 * 3600e3).toISOString(), a);
+  assert.ok((await u.get('/plans')).body.history.some((p) => p.id === a));
+});
+
+test('team: team members carry a team badge; numbers include success measures', async () => {
+  process.env.ADMIN_TOKEN = 'team-code-for-tests-123';
+  const t = await user('Tina'); const s = await user('Sol');
+  assert.equal((await s.get(`/users/${t.id}`)).body.profile.team, false);
+  await t.post('/team/unlock', { code: process.env.ADMIN_TOKEN });
+  assert.equal((await s.get(`/users/${t.id}`)).body.profile.team, true);
+  const nums = (await t.get('/team/numbers')).body;
+  for (const k of ['visitors', 'signups', 'plans_created', 'joins', 'activation', 'returning', 'plans_with_company', 'daily']) assert.ok(k in nums.success, k);
+  assert.equal(nums.success.daily.length, 14);
+  assert.ok(nums.success.activation.accounts >= 1);
+  await t.post('/team/leave');
+  delete process.env.ADMIN_TOKEN;
+});
+
 test('welcome email on sign-up holds the confirm link; news only with the ticked box; unsubscribe link works without login', async () => {
   const { outbox } = await import('../server/email.js');
   const a = await user('Nora');
