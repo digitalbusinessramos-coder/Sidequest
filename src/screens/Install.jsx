@@ -30,6 +30,8 @@ function useDeferred() {
 const store = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { /* private mode */ } return null; };
 
 const ShareGlyph = () => <svg viewBox="0 0 24 24" width="22" height="22"><path d="M12 3v12M8 7l4-4 4 4M6 11H5v10h14V11h-1" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" /></svg>;
+const MenuGlyph = () => <svg viewBox="0 0 24 24" width="22" height="22"><g fill="currentColor"><circle cx="12" cy="5" r="1.6" /><circle cx="12" cy="12" r="1.6" /><circle cx="12" cy="19" r="1.6" /></g></svg>;
+const InstallGlyph = () => <svg viewBox="0 0 24 24" width="22" height="22"><g fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><rect x="6" y="2.5" width="12" height="19" rx="2.5" /><path d="M12 7v7m-3-3 3 3 3-3M10 18.5h4" /></g></svg>;
 const AddGlyph = () => <svg viewBox="0 0 24 24" width="22" height="22"><rect x="4" y="4" width="16" height="16" rx="4" fill="none" stroke="currentColor" strokeWidth="1.8" /><path d="M12 8v8M8 12h8" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" /></svg>;
 
 /** Steps that work on this device. Returns null where adding to the home screen isn't possible, so nothing is promised. */
@@ -67,9 +69,10 @@ export function InstallSteps() {
   }
   if (ctx.android) {
     return (
-      <ol className="small install-steps">
-        <li>{tx('Tap ⋮ (the menu) at the top right of Chrome.')}</li>
-        <li>{tx('Tap “Add to Home screen” or “Install app”, then “Add”.')}</li>
+      <ol className="install-steps ios-steps android-steps">
+        <li><span className="ios-glyph" aria-hidden="true"><MenuGlyph /></span><span>{tx('Tap ⋮ (the menu) at the top right of Chrome.')}</span></li>
+        <li><span className="ios-glyph" aria-hidden="true"><InstallGlyph /></span><span>{tx('Tap “Add to Home screen” or “Install app”, then “Add”.')}</span></li>
+        <li><span className="ios-glyph" aria-hidden="true"><img src="/brand/icon-180.png" alt="" width="28" height="28" /></span><span>{tx('{app} now opens from its icon on your home screen, like an app.', { app })}</span></li>
       </ol>
     );
   }

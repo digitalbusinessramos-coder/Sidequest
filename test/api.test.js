@@ -1476,3 +1476,72 @@ test('team: team members carry a team badge; numbers include success measures', 
   await t.post('/team/leave');
   delete process.env.ADMIN_TOKEN;
 });
+
+test('welcome email on sign-up holds the confirm link; news only with the ticked box; unsubscribe link works without login', async () => {
+  const { outbox } = await import('../server/email.js');
+  const a = await user('Nora');
+  const mail = outbox.filter((m) => m.to === a.email).pop();
+  assert.match(mail.subject, /welcome from the /); assert.match(mail.html, /brand\/erasquest-logo-480.png/);
+  assert.match(mail.text, /token=[\w-]+/); assert.match(mail.html, /Confirm my email/);
+  assert.ok(!/unsubscribe/.test(mail.text), 'no news line without opt-in');
+  assert.equal((await a.get('/me')).body.user.news, false, 'news is off unless ticked');
+
+  const c = client(); const email = `newsy${++n}@test.example`;
+  assert.equal((await c.post('/auth/signup', { email, password: 'password123', news: true })).status, 201);
+  assert.equal((await c.get('/me')).body.user.news, true);
+  const m2 = outbox.filter((m) => m.to === email).pop();
+  const link = /(\/api\/email\/unsubscribe\?u=\d+&k=[\w-]+)/.exec(m2.text)[1];
+  const bad = await fetch(base.replace('/api', link.replace(/k=[\w-]+/, 'k=xxxxxxxxxxxxxxxxxxxxxx')));
+  assert.equal(bad.status, 400);
+  assert.equal((await c.get('/me')).body.user.news, true);
+  const ok = await fetch(base.replace('/api', link));
+  assert.equal(ok.status, 200);
+  assert.equal((await c.get('/me')).body.user.news, false);
+  // switch in Profile
+  assert.equal((await c.put('/me/privacy', { news: true })).status, 200);
+  assert.equal((await c.get('/me')).body.user.news, true);
+});
+
+test('email goes through Brevo when BREVO_API_KEY is set (HTTPS, no SMTP), with a named sender', async () => {
+  const { sendEmail, emailProvider, parseFrom } = await import('../server/email.js');
+  assert.deepEqual(parseFrom('Erasquest <hello@example.com>'), { name: 'Erasquest', email: 'hello@example.com' });
+  assert.deepEqual(parseFrom('hello@example.com'), { email: 'hello@example.com' });
+  const realFetch = globalThis.fetch; const calls = [];
+  process.env.BREVO_API_KEY = 'test-key'; process.env.EMAIL_FROM = 'Erasquest <hello@example.com>';
+  globalThis.fetch = async (url, opts) => { calls.push({ url, opts }); return new Response('{}', { status: 201 }); };
+  try {
+    assert.equal(emailProvider(), 'brevo');
+    assert.deepEqual(await sendEmail({ to: 'x@test.example', subject: 'Hi', text: 'Hello', html: '<p>Hello</p>' }), { sent: true });
+    assert.equal(calls[0].url, 'https://api.brevo.com/v3/smtp/email');
+    assert.equal(calls[0].opts.headers['api-key'], 'test-key');
+    const body = JSON.parse(calls[0].opts.body);
+    assert.deepEqual(body.sender, { name: 'Erasquest', email: 'hello@example.com' });
+    assert.deepEqual(body.to, [{ email: 'x@test.example' }]);
+    assert.equal(body.htmlContent, '<p>Hello</p>');
+    globalThis.fetch = async () => new Response('bad', { status: 401 });
+    assert.equal((await sendEmail({ to: 'x@test.example', subject: 'Hi', text: 'Hello' })).sent, false);
+    globalThis.fetch = async () => { throw new Error('offline'); };
+    assert.equal((await sendEmail({ to: 'x@test.example', subject: 'Hi', text: 'Hello' })).sent, false, 'never throws');
+  } finally {
+    globalThis.fetch = realFetch; delete process.env.BREVO_API_KEY; delete process.env.EMAIL_FROM;
+  }
+});
+
+test('password email: one-hour link, home-screen steps for iPhone and Android, spam hint', async () => {
+  const { outbox } = await import('../server/email.js');
+  const u = await user('Rita');
+  const realFetch = globalThis.fetch;
+  process.env.BREVO_API_KEY = 'test-key'; process.env.EMAIL_FROM = 'Erasquest <hello@example.com>';
+  globalThis.fetch = async (url, opts) => (String(url).startsWith('https://api.brevo.com') ? new Response('{}', { status: 201 }) : realFetch(url, opts));
+  try {
+    assert.equal((await client().post('/auth/password/forgot', { email: u.email })).status, 200);
+    await new Promise((r) => setTimeout(r, 50));
+  } finally { globalThis.fetch = realFetch; delete process.env.BREVO_API_KEY; delete process.env.EMAIL_FROM; }
+  const mail = outbox.filter((m) => m.to === u.email).pop();
+  assert.match(mail.subject, /Choose a new password/);
+  assert.match(mail.text, /#\/reset\?token=/); assert.match(mail.text, /Hi Rita,/);
+  assert.match(mail.text, /iPhone \(Safari\)/); assert.match(mail.text, /Android \(Chrome\)/); assert.match(mail.text, /spam/);
+  assert.match(mail.html, /brand\/email\/ios-share\.png/); assert.match(mail.html, /brand\/email\/android-menu\.png/);
+  const logo = await fetch(base.replace('/api', '/brand/email/ios-share.png'));
+  assert.equal(logo.headers.get('cross-origin-resource-policy'), 'cross-origin', 'mail apps may load the icons');
+});

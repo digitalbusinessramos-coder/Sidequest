@@ -2,13 +2,33 @@ import { useEffect, useRef, useState } from 'react';
 import { getAppName, t, tx } from '../i18n.js';
 import { NotifySettings } from './Notify.jsx';
 import { disablePush } from '../push.js';
-import { Avatar, EmailBadge, Icon, LanguageSwitch, SampleBadge, Sheet, TeamBadge, TopBar, useApp } from '../components.jsx';
+import { Avatar, EmailBadge, Icon, LanguageSwitch, PasswordInput, SampleBadge, Sheet, TeamBadge, TopBar, useApp } from '../components.jsx';
 import { areaName, useApi } from '../util.js';
 import { CropSheet } from './Crop.jsx';
 import { categoryLabel } from '../../shared/catalog.js';
 import { ProfileFields, profileDefaults } from './Onboarding.jsx';
 import { FlagList, langName, stayText } from './ProfileBits.jsx';
 import { FeedbackSheet } from './Market.jsx';
+
+/** Shown while the email address is not confirmed yet: sends the confirmation link again. */
+function ResendConfirm() {
+  const { api, toast } = useApp();
+  const [busy, setBusy] = useState(false);
+  const [sent, setSent] = useState(false);
+  const send = async () => {
+    setBusy(true);
+    try {
+      const r = await api.post('/auth/verify/send', {});
+      if (r.sent || r.already) { setSent(true); toast(tx('Sent! Check your inbox (and the spam folder).')); } else toast(tx('The email could not be sent. Please try again later.'), true);
+    } catch (x) { toast(tx(x.message), true); } finally { setBusy(false); }
+  };
+  return (
+    <div className="row wrap" style={{ gap: 8 }}>
+      <span className="tiny muted" style={{ flex: 1 }}>{tx('Not confirmed yet. Look for our email, also in your spam or junk folder.')}</span>
+      <button className="btn btn-ghost btn-sm" disabled={busy || sent} onClick={send}>{sent ? tx('Email sent') : tx('Send confirmation email again')}</button>
+    </div>
+  );
+}
 
 function PhotoPicker() {
   const { me, api, reloadMe, toast } = useApp();
@@ -125,6 +145,9 @@ export default function Profile({ sub }) {
         <section className="card card-pad stack-sm" aria-labelledby="mail-h">
           <div className="row"><h3 id="mail-h" style={{ flex: 1 }}>{tx('Email')}</h3>{me.email_verified && <EmailBadge />}</div>
           <p className="small">{me.email} <span className="tiny muted">{tx('(never shown to others)')}</span></p>
+          {!me.email_verified && me.email_service && <ResendConfirm />}
+          <label className="switch"><span><strong>{tx('News by email')}</strong><br /><span className="hint">{tx('New plans and features, a few times a month at most. Emails about your account (like a new password) always come.')}</span></span>
+            <input type="checkbox" role="switch" checked={!!me.news} disabled={busy} onChange={(e) => privacy({ news: e.target.checked }, e.target.checked ? tx('You’ll get news by email.') : tx('No more news emails.'))} /></label>
         </section>
       )}
 
@@ -198,7 +221,7 @@ export default function Profile({ sub }) {
           <form className="stack" onSubmit={doDelete}>
             <p className="small">{t('profile.deleteHint')}</p>
             {!me.is_guest && <label className="field"><span>{tx("Confirm with your password")}</span>
-              <input className="input" type="password" autoComplete="current-password" required value={del.password} onChange={(e) => setDel({ ...del, password: e.target.value })} />
+              <PasswordInput autoComplete="current-password" required value={del.password} onChange={(e) => setDel({ ...del, password: e.target.value })} />
             </label>}
             {del.err && <div className="form-error" role="alert">{del.err}</div>}
             <button className="btn btn-danger btn-block" disabled={busy}>{tx("Delete my account permanently")}</button>

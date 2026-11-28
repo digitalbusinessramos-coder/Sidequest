@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { locale, tx } from '../i18n.js';
-import { Avatar, ErrorState, Icon, Loading, TopBar, useApp } from '../components.jsx';
+import { Avatar, ErrorState, Icon, Loading, PasswordInput, TopBar, useApp } from '../components.jsx';
 import { fmtWhen, useApi } from '../util.js';
 
 const TYPE_LABEL = { user: 'Profile', activity: 'Plan', message: 'Plan chat message', event_message: 'Event chat message', recommendation: 'Tip', listing: 'Marketplace listing', listing_message: 'Marketplace message' };
@@ -28,7 +28,7 @@ function Unlock({ status, onDone }) {
       <p>{tx('This page is only for the project team. Enter the team access code once and this account keeps access.')}</p>
       {!status?.code_configured && <p className="small muted">{tx('No access code is set up on the server yet, so nobody can unlock this page.')}</p>}
       <label className="field"><span>{tx('Team access code')}</span>
-        <input className="input" type="password" autoComplete="off" required value={code} onChange={(e) => setCode(e.target.value)} />
+        <PasswordInput autoComplete="off" required value={code} onChange={(e) => setCode(e.target.value)} />
       </label>
       {err && <div className="form-error" role="alert">{err}</div>}
       <button className="btn btn-primary btn-sm" style={{ alignSelf: 'flex-start' }} disabled={busy || !code}>{tx('Open the team inbox')}</button>

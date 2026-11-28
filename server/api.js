@@ -1,6 +1,6 @@
 import express from 'express';
 import crypto from 'node:crypto';
-import { sendEmail, emailConfigured } from './email.js';
+import { sendEmail, emailConfigured, htmlEmail, escapeHtml } from './email.js';
 import { tx } from './db.js';
 import { createPush } from './push.js';
 import { config } from './config.js';
@@ -95,18 +95,108 @@ export function createApi(db) {
   // ---------- email verification ----------
   const sha = (x) => crypto.createHash('sha256').update(x).digest('hex');
   const origin = (req) => process.env.PUBLIC_URL || `${req.protocol}://${req.get('host')}`;
-  async function startVerification(req, uid, email) {
+  // Unsubscribe links carry a key made from the server secret, so nobody can unsubscribe other people by guessing numbers.
+  const newsKey = (uid) => crypto.createHmac('sha256', photoSecret).update(`news:${uid}`).digest('base64url').slice(0, 22);
+  const unsubscribeLink = (req, uid) => `${origin(req)}/api/email/unsubscribe?u=${uid}&k=${newsKey(uid)}`;
+
+  /**
+   * Sends the confirmation link. On sign-up (welcome = true) it is the welcome email, with the link inside it:
+   * one email instead of two. A news email is never sent from here.
+   */
+  async function startVerification(req, uid, email, { welcome = false } = {}) {
     if (isTestEmail(email)) { db.prepare('UPDATE users SET is_test = 1 WHERE id = ?').run(uid); return { sent: false, test: true }; }
     const token = crypto.randomBytes(24).toString('base64url');
     db.prepare('DELETE FROM email_tokens WHERE user_id = ?').run(uid);
     db.prepare('INSERT INTO email_tokens (token_hash, user_id, email, expires_at) VALUES (?,?,?,?)')
       .run(sha(token), uid, email, new Date(Date.now() + 48 * 3600e3).toISOString());
     const link = `${origin(req)}/api/auth/verify?token=${token}`;
-    return sendEmail({
-      to: email,
-      subject: `Confirm your email for ${config.appName}`,
-      text: `Hi!\n\nTo confirm that this email address belongs to you, open this link within 48 hours:\n${link}\n\nThis only confirms your email address. It does not verify student status.\nIf you did not sign up for ${config.appName}, ignore this email.`,
-    }).catch((e) => { console.error(e); return { sent: false, error: true }; });
+    const app = config.appName;
+    const name = welcome ? (db.prepare('SELECT first_name FROM profiles WHERE user_id = ?').get(uid)?.first_name || '').trim() : '';
+    const hi = name ? `Hi ${name}!` : 'Hi!';
+    const footer = `You get this email because this address was used to create an account on ${app}. ${app} is an independent student project developed for the Digital Business course at ULPGC.`;
+    const news = welcome && !!db.prepare('SELECT news_opt_in_at FROM users WHERE id = ?').get(uid)?.news_opt_in_at;
+    const msg = welcome ? welcomeEmail({ app, hi, link, base: origin(req), unsub: news ? unsubscribeLink(req, uid) : null }) : {
+      subject: `Confirm your email for ${app}`,
+      text: `${hi}\n\nTo confirm that this email address belongs to you, open this link within 48 hours:\n${link}\n\nThis only confirms your email address. It does not verify student status.\nIf you did not sign up for ${app}, ignore this email.`,
+      blocks: [
+        { p: hi }, { p: 'To confirm that this email address belongs to you, tap the button within 48 hours.' },
+        { button: { label: 'Confirm my email', url: link } },
+        { small: 'This only confirms your email address. It does not verify student status. If you did not sign up, ignore this email.' },
+      ],
+    };
+    return sendEmail({ to: email, subject: msg.subject, text: msg.text, html: htmlEmail({ appName: app, preheader: msg.preheader || msg.subject, blocks: msg.blocks, footer, logoUrl: `${origin(req)}/brand/erasquest-logo-480.png` }) })
+      .catch((e) => { console.error(e); return { sent: false, error: true }; });
+  }
+
+  // Shared parts of account emails: the spam hint and "add to home screen" steps with the same symbols the phones show.
+  const SPAM_HINT = 'Found this email in spam or junk? Mark it as “Not spam”, so our next emails land in your inbox.';
+  const installTip = (base) => {
+    const img = (n, alt) => `<img src="${base}/brand/email/${n}.png" width="28" height="28" alt="${alt}" style="width:28px;height:28px;vertical-align:middle;border:0">`;
+    const row = (icons, label) => `<tr><td style="padding:6px 10px 6px 0;white-space:nowrap;vertical-align:middle">${icons}</td><td style="padding:6px 0;vertical-align:middle;font-size:14.5px">${label}</td></tr>`;
+    const arrow = '<span style="color:#5b6478;padding:0 4px">→</span>';
+    return {
+      text: 'Tip: put the app on your home screen, so you always find it again.\n'
+        + 'iPhone (Safari): tap Share (square with an arrow up), then “Add to Home Screen”, then “Add”.\n'
+        + 'Android (Chrome): tap ⋮ (top right), then “Add to Home screen” or “Install app”, then “Add”.',
+      blocks: [
+        { h: 'Tip: put it on your home screen' },
+        { p: 'So you always find it again, with one tap, like an app.' },
+        { html: `<table role="presentation" cellpadding="0" cellspacing="0" style="border-collapse:collapse">
+${row(img('ios-share', 'Share') + arrow + img('ios-add', 'Add to Home Screen') + arrow + img('app-icon', 'App icon'), '<b>iPhone</b> (Safari): tap <b>Share</b>, then <b>Add to Home Screen</b>, then <b>Add</b>.')}
+${row(img('android-menu', 'Menu ⋮') + arrow + img('android-install', 'Install app') + arrow + img('app-icon', 'App icon'), '<b>Android</b> (Chrome): tap <b>⋮</b> at the top right, then <b>Add to Home screen</b> or <b>Install app</b>.')}
+</table>` },
+      ],
+    };
+  };
+
+  /** The password email: one button, then the home-screen tip (people who forget the password usually haven't added it). */
+  function resetEmail({ app, name, link, base }) {
+    const greet = name ? `Hi ${name},` : 'Hi,';
+    const tip = installTip(base);
+    return {
+      subject: `Choose a new password for ${app}`,
+      preheader: 'The link works for 1 hour.',
+      text: `${greet}\n\nSomeone (hopefully you) asked to reset the password of your ${app} account. To choose a new one, open this link within 1 hour:\n${link}\n\nIf this wasn’t you, ignore this email. Your password stays the same.\n\n${tip.text}\n\n${SPAM_HINT}\n\nUn abrazo,\nThe ${app} team`,
+      blocks: [
+        { p: greet }, { p: `Someone (hopefully you) asked to reset the password of your ${app} account. Tap the button within 1 hour to choose a new one:` },
+        { button: { label: 'Choose a new password', url: link } },
+        { small: 'If this wasn’t you, ignore this email. Your password stays the same.' },
+        ...tip.blocks,
+        { small: SPAM_HINT },
+        { html: `Un abrazo,<br>The ${escapeHtml(app)} team` },
+      ],
+    };
+  }
+
+  /**
+   * The welcome email after sign-up: a short personal letter from the team (agreed with the team 2026-11-28: personal,
+   * no team names). The confirm button is inside it, so new people get one email instead of two.
+   */
+  function welcomeEmail({ app, hi, link, base, unsub }) {
+    const name = hi.replace(/^Hi /, '').replace(/!$/, '');
+    const greet = name === 'Hi' ? 'Hi,' : `Hi ${name},`;
+    const lines = {
+      intro: `We’re students in Las Palmas, just like you.`,
+      why: `We made ${app} because a new city is easier when you have someone to go with: to the beach, a museum, or a guagua trip to Firgas.`,
+      confirm: 'First, one tap to confirm your email:',
+      plans: 'Then have a look at the plans. If nothing fits, make your own. One plan is enough to meet new people.',
+      reply: 'We read every reply, so if something doesn’t work or you have an idea, just answer this email.',
+    };
+    return {
+      subject: `${name === 'Hi' ? 'Hi' : `Hi ${name}`}, welcome from the ${app} team 👋`,
+      preheader: 'Confirm your email and find your first plan in Las Palmas.',
+      text: `${greet}\n\n${lines.intro}\n\n${lines.why}\n\n${lines.confirm}\n${link}\n\n${lines.plans}\n${base}/#/explore\n\n${installTip(base).text}\n\n${lines.reply}\n\nUn abrazo,\nThe ${app} team\n\n${SPAM_HINT}\n\n${unsub ? `You asked for news about new plans and features. Stop them any time: ${unsub}\n\n` : ''}The confirm link only confirms your email address. It does not verify student status. If you did not sign up for ${app}, ignore this email.`,
+      blocks: [
+        { p: greet }, { p: lines.intro }, { p: lines.why }, { p: lines.confirm },
+        { button: { label: 'Confirm my email', url: link } },
+        { p: lines.plans }, { button: { label: 'See the plans', url: `${base}/#/explore`, dark: true } },
+        ...installTip(base).blocks,
+        { p: lines.reply }, { html: `Un abrazo,<br>The ${escapeHtml(app)} team` },
+        { small: SPAM_HINT },
+        ...(unsub ? [{ small: `You asked for news about new plans and features. Stop them any time: ${unsub}` }] : []),
+        { small: 'The confirm button only confirms your email address. It does not verify student status. If you did not sign up, ignore this email.' },
+      ],
+    };
   }
 
   // ---------- helpers ----------
@@ -308,12 +398,12 @@ export function createApi(db) {
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) fail(409, 'exists', 'An account with this email already exists. Try logging in.');
     const city = cityBySlug();
     const uid = tx(db, () => {
-      const { lastInsertRowid } = db.prepare('INSERT INTO users (email, password_hash) VALUES (?, ?)').run(email, hashPassword(password));
+      const { lastInsertRowid } = db.prepare('INSERT INTO users (email, password_hash, news_opt_in_at) VALUES (?, ?, ?)').run(email, hashPassword(password), req.body.news === true ? now() : null);
       db.prepare('INSERT INTO profiles (user_id, city_id, avatar_hue) VALUES (?, ?, ?)').run(lastInsertRowid, city.id, Math.floor(Math.random() * 360));
       return Number(lastInsertRowid);
     });
     createSession(db, res, uid, req);
-    const mail = await startVerification(req, uid, email);
+    const mail = await startVerification(req, uid, email, { welcome: true });
     res.status(201).json({ ok: true, verification_sent: mail.sent });
   });
 
@@ -371,11 +461,11 @@ export function createApi(db) {
     if (password.length < 8) fail(400, 'invalid', 'Password must be at least 8 characters.');
     if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) fail(409, 'exists', 'An account with this email already exists. Try logging in.');
     const first = str(req.body.first_name, 40, 'First name');
-    db.prepare('UPDATE users SET email = ?, password_hash = ?, is_guest = 0 WHERE id = ?').run(email, hashPassword(password), req.user.id);
+    db.prepare('UPDATE users SET email = ?, password_hash = ?, is_guest = 0, news_opt_in_at = ? WHERE id = ?').run(email, hashPassword(password), req.body.news === true ? now() : null, req.user.id);
     if (first) db.prepare('UPDATE profiles SET first_name = ? WHERE user_id = ?').run(first, req.user.id);
     db.prepare('UPDATE profiles SET visible = 1 WHERE user_id = ?').run(req.user.id);
     createSession(db, res, req.user.id, req); // new login token once the guest account becomes a real one
-    const mail = await startVerification(req, req.user.id, email);
+    const mail = await startVerification(req, req.user.id, email, { welcome: true });
     if (!mail.test) countGuestStep('signup_done');
     res.json({ ok: true, verification_sent: mail.sent });
   });
@@ -399,6 +489,17 @@ export function createApi(db) {
     res.redirect('/#/profile?verified=1');
   });
 
+  // One tap from a news email: no login needed. Account emails (password, confirmation) are not affected.
+  r.get('/email/unsubscribe', (req, res) => {
+    const uid = Number(req.query.u);
+    const ok = uid > 0 && String(req.query.k || '').length === 22 && crypto.timingSafeEqual(Buffer.from(String(req.query.k)), Buffer.from(newsKey(uid)));
+    if (ok) db.prepare('UPDATE users SET news_opt_in_at = NULL WHERE id = ?').run(uid);
+    res.type('html').status(ok ? 200 : 400).send(`<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${config.appName}</title>
+<body style="font-family:system-ui,sans-serif;background:#fbf5ea;color:#1d2b4f;padding:40px 20px;text-align:center"><h1 style="font-size:22px">${ok ? 'You won’t get news emails any more.' : 'This link does not work.'}</h1>
+<p>${ok ? 'Emails about your account, like a new password, still reach you. You can switch news back on in Profile.' : 'You can switch news emails off in Profile.'}</p><p><a href="/#/profile">Open ${config.appName}</a></p></body>`);
+  });
+
+
   // Password recovery. The answer never reveals whether an account exists. The link holds no plan information.
   const resetLimit = rateLimiter(5, 60 * 60e3);
   r.post('/auth/password/forgot', async (req, res) => {
@@ -412,9 +513,12 @@ export function createApi(db) {
       const token = crypto.randomBytes(24).toString('base64url');
       db.prepare('DELETE FROM password_tokens WHERE user_id = ?').run(u.id);
       db.prepare('INSERT INTO password_tokens (token_hash, user_id, expires_at) VALUES (?,?,?)').run(sha(token), u.id, new Date(Date.now() + 3600e3).toISOString());
+      const name = (db.prepare('SELECT first_name FROM profiles WHERE user_id = ?').get(u.id)?.first_name || '').trim();
+      const msg = resetEmail({ app: config.appName, name: name === 'Guest' ? '' : name, link: `${origin(req)}/#/reset?token=${token}`, base: origin(req) });
       sendEmail({
-        to: email, subject: `Choose a new password for ${config.appName}`,
-        text: `Hi!\n\nSomeone asked to reset the password of your ${config.appName} account. To choose a new one, open this link within 1 hour:\n${origin(req)}/#/reset?token=${token}\n\nIf this wasn't you, ignore this email. Your password stays the same.`,
+        to: email, subject: msg.subject, text: msg.text,
+        html: htmlEmail({ appName: config.appName, preheader: msg.preheader, blocks: msg.blocks, logoUrl: `${origin(req)}/brand/erasquest-logo-480.png`,
+          footer: `You get this email because someone asked to reset the password of the ${config.appName} account with this address.` }),
       }).catch((e) => console.error(e));
     }
     res.json({ ok: true });
@@ -453,6 +557,7 @@ export function createApi(db) {
     res.json({
       user: {
         id: req.user.id, email: req.user.is_guest ? null : req.user.email, is_demo: req.user.is_demo, is_guest: req.user.is_guest, email_verified: !!p.email_verified_at, email_service: emailConfigured(), lang: p.lang,
+        news: !!db.prepare('SELECT news_opt_in_at FROM users WHERE id = ?').get(req.user.id)?.news_opt_in_at,
         ...publicProfile(p), university: p.university, show_university: !!p.show_university,
         intro: p.intro, show_intro: !!p.show_intro, area: p.area, meet_area: p.meet_area || null, show_area: !!p.show_area,
         visible: !!p.visible, nearby_enabled: !!p.nearby_enabled, show_sample: !!p.show_sample, onboarded: !!p.onboarded, team: isAdmin(req), push_devices: push.count(req.user.id),
@@ -525,6 +630,7 @@ export function createApi(db) {
     // Location-based discovery was removed: it can be switched off, never on.
     if ('nearby_enabled' in b && !b.nearby_enabled) set('nearby_enabled', 0);
     if ('show_sample' in b) set('show_sample', b.show_sample ? 1 : 0);
+    if ('news' in b && !req.user.is_guest && !req.user.is_demo) db.prepare('UPDATE users SET news_opt_in_at = ? WHERE id = ?').run(b.news === true ? now() : null, req.user.id);
     if ('lang' in b && ['en', 'es'].includes(b.lang)) set('lang', b.lang);
     // Only an approximate area name is ever stored: never coordinates.
     if ('area' in b) set('area', J(city.areas).some((a) => a.key === b.area) ? b.area : null);
@@ -574,7 +680,7 @@ export function createApi(db) {
       db.prepare('DELETE FROM plan_reminders WHERE user_id = ?').run(uid);
       // Keep an anonymous row only so cancelled activities still reference an organiser; all personal data is removed.
       db.prepare("UPDATE profiles SET first_name='Deleted user', intro='', photo_v=0, area=NULL, meet_area=NULL, university=NULL, show_university=0, show_intro=0, show_area=0, exchange_start=NULL, exchange_end=NULL, stay=NULL, flags='[]', languages='[]', interests='[]', visible=0 WHERE user_id = ?").run(uid);
-      db.prepare("UPDATE users SET email = ?, password_hash = 'deleted' WHERE id = ?").run(`deleted-${uid}@deleted.invalid`, uid);
+      db.prepare("UPDATE users SET email = ?, password_hash = 'deleted', news_opt_in_at = NULL WHERE id = ?").run(`deleted-${uid}@deleted.invalid`, uid);
     });
   }
 
