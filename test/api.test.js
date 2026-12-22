@@ -1545,3 +1545,21 @@ test('password email: one-hour link, home-screen steps for iPhone and Android, s
   const logo = await fetch(base.replace('/api', '/brand/email/ios-share.png'));
   assert.equal(logo.headers.get('cross-origin-resource-policy'), 'cross-origin', 'mail apps may load the icons');
 });
+
+test('team backup: only the team (or the admin token) can download a full copy of the database', async () => {
+  process.env.ADMIN_TOKEN = 'team-code-for-tests-123';
+  const { DatabaseSync } = await import('node:sqlite');
+  const anon = await fetch(`${base}/team/backup`);
+  assert.ok([401, 403].includes(anon.status));
+  const wrong = await fetch(`${base}/team/backup`, { headers: { 'x-admin-token': 'nope-nope-nope' } });
+  assert.equal(wrong.status, 403);
+  const ok = await fetch(`${base}/team/backup`, { headers: { 'x-admin-token': process.env.ADMIN_TOKEN } });
+  assert.equal(ok.status, 200);
+  assert.match(ok.headers.get('content-disposition') || '', /erasquest-backup-\d{4}-\d{2}-\d{2}\.db/);
+  const out = path.join(dir, 'backup-copy.db');
+  fs.writeFileSync(out, Buffer.from(await ok.arrayBuffer()));
+  const copy = new DatabaseSync(out, { readOnly: true });
+  assert.ok(copy.prepare('SELECT count(*) AS n FROM users').get().n > 0);
+  copy.close();
+  delete process.env.ADMIN_TOKEN;
+});
