@@ -1737,4 +1737,8 @@ export const es = {
   "We sent you a welcome email to confirm your address. Not there? Check your spam or junk folder.": "Te hemos enviado un correo de bienvenida para confirmar tu dirección. ¿No llega? Mira en la carpeta de spam o correo no deseado.",
   "Not confirmed yet. Look for our email, also in your spam or junk folder.": "Todavía sin confirmar. Busca nuestro correo, también en la carpeta de spam o correo no deseado.",
   "{app} now opens from its icon on your home screen, like an app.": "{app} ahora se abre desde su icono en tu pantalla de inicio, como una app.",
+  "Backup": "Copia de seguridad",
+  "Please log in first.": "Primero inicia sesión.",
+  "Download a full copy of the database (all accounts, plans, chats and photos) as one file. Keep it private: it contains personal data.": "Descarga una copia completa de la base de datos (todas las cuentas, planes, chats y fotos) en un solo archivo. Guárdala en privado: contiene datos personales.",
+  "Download backup": "Descargar copia de seguridad",
 };

@@ -1,5 +1,8 @@
 import express from 'express';
 import crypto from 'node:crypto';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 import { sendEmail, emailConfigured, htmlEmail, escapeHtml } from './email.js';
 import { tx } from './db.js';
 import { createPush } from './push.js';
@@ -855,6 +858,19 @@ ${row(img('android-menu', 'Menu ⋮') + arrow + img('android-install', 'Install 
     teamCache.at = 0;
     securityLog('team_unlock_ok', { user: req.user.id, ip: req.ip });
     res.json({ ok: true, admin: true });
+  });
+  // Full copy of the database (one SQLite file, photos included) for the team, e.g. before a move to another host.
+  // VACUUM INTO writes a consistent snapshot while the app keeps running. Team members only, or the ADMIN_TOKEN header for scripts.
+  const backupLimit = rateLimiter(10, 60 * 60e3);
+  r.get('/team/backup', (req, res, next) => {
+    if (req.get('x-admin-token')) requireScriptToken(req);
+    else { if (!req.user) fail(401, 'auth', 'Please log in first.'); requireAdmin(req); }
+    if (!backupLimit(req.user?.id ? `u${req.user.id}` : req.ip)) fail(429, 'rate', 'Too many attempts. Please wait an hour.');
+    const file = path.join(os.tmpdir(), `erasquest-backup-${process.pid}-${Date.now()}.db`);
+    db.exec(`VACUUM INTO '${file.replace(/'/g, "''")}'`);
+    securityLog('team_backup', { user: req.user?.id || null, ip: req.ip, bytes: fs.statSync(file).size });
+    res.set('Cache-Control', 'no-store');
+    res.download(file, `erasquest-backup-${now().slice(0, 10)}.db`, (err) => { fs.rm(file, { force: true }, () => {}); if (err && !res.headersSent) next(err); });
   });
   r.post('/team/leave', auth, (req, res) => { db.prepare('UPDATE users SET is_admin = 0 WHERE id = ?').run(req.user.id); teamCache.at = 0; res.json({ ok: true }); });
 

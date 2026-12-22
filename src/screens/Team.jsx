@@ -275,6 +275,11 @@ export default function Team() {
                 {tabs.map(([k, label]) => <button key={k} role="tab" aria-selected={tab === k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>{tx(label)}</button>)}
               </div>
               <div className="stack" role="tabpanel">{tab === 'reports' ? <Reports /> : tab === 'feedback' ? <Feedback /> : tab === 'profiles' ? <Profiles /> : <Numbers />}</div>
+              <div className="card card-pad stack-sm">
+                <strong>{tx('Backup')}</strong>
+                <p className="muted" style={{ margin: 0 }}>{tx('Download a full copy of the database (all accounts, plans, chats and photos) as one file. Keep it private: it contains personal data.')}</p>
+                <a className="btn btn-secondary btn-sm" style={{ alignSelf: 'flex-start' }} href="/api/team/backup" download>{tx('Download backup')}</a>
+              </div>
               <button className="btn btn-ghost btn-sm" style={{ alignSelf: 'flex-start' }} onClick={leave}>{tx('Remove team access from this account')}</button>
             </>
           )}
