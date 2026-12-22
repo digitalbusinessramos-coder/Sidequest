@@ -1,14 +1,53 @@
 # Erasquest · Las Palmas
 
-Find company for activities in Las Palmas de Gran Canaria. For Erasmus, international and local students who think: *"I want to do this, but I don't have anyone to go with."*
+**A mobile web app that helps Erasmus and international students in Las Palmas de Gran Canaria find someone to go with**: a beach walk, a surf lesson, a night out, a day trip. Students post a plan, others join, and a private chat opens once they're confirmed.
 
-The app covers the step between discovering something and actually going: **"I'm interested" → "I have someone to go with and we know where to meet."**
+Built in November and December 2026 as a university project (Digital Business, ULPGC) and run as a live pilot with real students in Las Palmas. Built with AI coding agents (Claude Code): the team set the requirements, tested the releases and reviewed and merged each change.
 
-> Student project prototype. Not affiliated with ESN, ULPGC or any other organisation. All sample profiles and events are fictional and labelled "Sample".
+> Independent student project. Not affiliated with ESN, ULPGC or any other organisation. Example profiles and plans in the demo are fictional and labelled "Example".
 
-## Rename the app
+<p>
+  <img src="docs/screenshots/explore.jpg" width="200" alt="Explore: plans by students">
+  <img src="docs/screenshots/plan.jpg" width="200" alt="A plan with join button and meeting area">
+  <img src="docs/screenshots/chat.jpg" width="200" alt="Plan chat for confirmed participants">
+  <img src="docs/screenshots/events.jpg" width="200" alt="Upcoming events with source and price">
+</p>
+<p>
+  <img src="docs/screenshots/marketplace.jpg" width="200" alt="Student marketplace">
+  <img src="docs/screenshots/tour.jpg" width="200" alt="Welcome tour">
+  <img src="docs/screenshots/desktop.jpg" width="412" alt="Desktop layout">
+</p>
 
-Set the environment variable `APP_NAME` (default `Erasquest`). It is read in `server/config.js` and sent to the frontend; no code changes needed.
+## What it does
+
+- **Plans by students**: create a plan in a few taps (exact time, part of the day or "to be agreed"), join directly or ask to join, group size enforced on the server.
+- **Plan chat and meeting point**: only confirmed participants can read the chat and see the exact meeting point; everyone else sees the neighbourhood.
+- **Events**: real events in Las Palmas with their source, the date they were checked and the price as published (unknown prices stay unknown), plus "looking for company" groups.
+- **Buddies, Marketplace, City Guide**: connect with other students, sell or give away things (fair ticket resale: never above the price paid), ask questions, official links for settling in.
+- **Installable app (PWA)**: add to the home screen on iPhone and Android, works like an app, sends push notifications.
+- **English and Spanish** interface, mobile first, with a desktop layout.
+
+## Automations
+
+| What runs by itself | How |
+| --- | --- |
+| Push notifications | Web Push (VAPID) when someone joins, accepts, invites, changes or cancels a plan, or writes in a chat. Busy chats are throttled. Keys are generated on first start and stored in the database |
+| Plan reminders | A background job checks every 5 minutes and sends each participant one reminder about an hour before a plan starts |
+| Transactional email | Welcome email with confirmation link, password reset and optional news with a signed one-click unsubscribe link, sent through the Brevo HTTP API (the host blocks SMTP), Resend as an alternative |
+| Event import | Events are kept as a curated data file with source and check date; an idempotent import runs at every start-up and updates only the event's own fields, never students' groups or chats |
+| Team alerts | When a student reports content, the team gets an email (no names, no message text) pointing to the team inbox |
+| Team inbox | Reports and feedback with review status, visitor and sign-up funnel numbers counted in our own database (no outside trackers, team accounts left out), one-click database backup download |
+| Clean-up | Every 6 hours: expired guest accounts are erased, old sessions and reset tokens deleted |
+| Example content | Example plans are re-created with fresh dates when they expire, so the demo never looks empty |
+| Tests | 71 API tests against a real server and database (`npm test`) and Playwright browser journeys on phone and desktop sizes |
+
+## Tech stack
+
+Node.js 22 · Express · SQLite (built-in `node:sqlite`) · React 18 + Vite · Leaflet / OpenStreetMap · Web Push · Brevo API · Docker · Railway · Playwright
+
+## Live demo
+
+The pilot ran at https://erasquest.up.railway.app. It runs on a free hosting plan, so it may be asleep (first load takes a moment) or offline. The screenshots above and the steps below show the app without it.
 
 ## Run it locally
 
@@ -25,7 +64,7 @@ For development with hot reload: `npm run dev` (frontend on http://localhost:517
 ## Test it
 
 ```bash
-npm test                 # 28 API tests with separate accounts against a real server + database
+npm test                 # 71 API tests with separate accounts against a real server + database
 npm start & npm run test:browser   # 3 browser users on phone-sized screens, full journey
 npm run check:i18n       # lists any interface sentence that has no Spanish translation
 ```
@@ -40,7 +79,7 @@ npm run check:i18n       # lists any interface sentence that has no Spanish tran
 
 You can also log in as a fictional sample persona from the welcome screen (e.g. accept requests as "Lena").
 
-## How it works (for the presentation)
+## How it works
 
 | Part | Choice | Why |
 | --- | --- | --- |
@@ -49,7 +88,7 @@ You can also log in as a fictional sample persona from the welcome screen (e.g. 
 | Database | SQLite file (`DB_PATH`) | Real persistence with zero setup; can move to Postgres later |
 | Login | Optional. Visitors open straight into the app as a guest (their own temporary account, hidden from other students, erased after `GUEST_DAYS`, default 7). "Save my account" adds email + password (scrypt hash) and keeps everything. Session = http-only cookie, 30 days | Anyone (e.g. a lecturer) can try everything from one link; permissions stay per person; no secrets in the browser |
 | First visit | Four-step welcome tour (what it is for, benefits, how to use it), reopen with "How it works" | Explains the app from a new student's point of view |
-| Email confirmation | Optional link sent through Resend (`RESEND_API_KEY`) | The badge says "Email confirmed" and explains it only proves the person received the email, not that they are a student |
+| Email | Welcome email with confirm link, password reset, optional news with one-click unsubscribe, sent over HTTPS through Brevo or Resend | The badge says "Email confirmed" and explains it only proves the person received the email, not that they are a student |
 | Notifications | Stored on the server as the kind of event (request, accept, cancel, change...) and written out in each person's language | Updates show in My Plans with unread badges; unread chat messages show on each plan |
 | Languages | English and Spanish; `t('key')` for short labels, `tx('English sentence')` for longer text, Spanish in `src/i18n.es.js` | Switch in Welcome and Profile. The Spanish text was drafted with AI and still needs review by a native speaker |
 | Live updates | The screen asks the server for changes every 3 s (chat) to 30 s (lists) | Simple and reliable; no extra service |
@@ -66,7 +105,7 @@ You can also log in as a fictional sample persona from the welcome screen (e.g. 
 | Calendar | My Plans can show a week strip and a day timetable | Plans and events you joined, side by side when they overlap |
 | Tips | Students post recommendations, like and save them (City Guide) | Saves are private; blocked people's tips are hidden |
 | Event chat | Group chat for everyone who joins an event's group | Leaving the group removes access |
-| Pictures | Profile photos are resized in the browser (max 512 px JPEG) and only shown to logged-in users | Sample personas use drawn CC0 avatars (DiceBear "Notionists"), never photos of real people. City photos come from Wikimedia Commons with credits in the app |
+| Pictures | Profile and listing photos are cropped and resized in the browser and only shown to logged-in users | Sample personas use drawn CC0 avatars (DiceBear "Notionists"), never photos of real people. City photos come from Wikimedia Commons with credits in the app |
 
 ### Important rules the server enforces
 
@@ -92,7 +131,9 @@ Any host that runs a Node server and has a **persistent disk** works. Without a 
 
 Environment variables: `APP_NAME`, `PORT`, `DB_PATH`, `DEMO_MODE` (`on` switches on guest access without an account; off by default in production), `ADMIN_TOKEN`, `NODE_ENV=production` (secure cookies, requires HTTPS), `AUTH_RATE_LIMIT` (sign-in attempts per IP per 10 min, default 100), `GUEST_DAYS` (days before a guest account is erased, default 7), `GUEST_RATE_LIMIT` (new guests per IP per hour, default 60). Guest access is part of demo mode: set `DEMO_MODE=on` on the host to keep it. `SECURITY_CONTACT` (mailto: or https: link for /.well-known/security.txt).
 
-Optional email confirmation: `RESEND_API_KEY`, `EMAIL_FROM` (an address on a domain verified in Resend) and `PUBLIC_URL` (the deployed link, used in the email). Without them the app works normally and the Profile screen says email confirmation is not set up yet.
+Email (optional): `BREVO_API_KEY` or `RESEND_API_KEY`, plus `EMAIL_FROM` and `PUBLIC_URL`. Brevo is used when both are set; it works with a single confirmed sender address, so no own domain is needed. `TEAM_ALERT_EMAIL` (comma-separated) gets an alert when a report comes in. Without an email provider the app works normally and emails are only written to the server log.
+
+Push notifications: nothing to set up. The server creates its own VAPID key pair once and keeps it in the database; `VAPID_PUBLIC_KEY` + `VAPID_PRIVATE_KEY` can pin fixed keys instead.
 
 ### Railway, step by step
 
@@ -112,16 +153,6 @@ Optional email confirmation: `RESEND_API_KEY`, `EMAIL_FROM` (an address on a dom
 
 Guide entries link to official pages instead of copying timetables, prices or medical guidance. Links were opened on 2026-11-06. Two could not be verified and are shown as placeholders or flagged: the interurban bus operator's website (did not load), and the content of ULPGC's "Becas y alojamiento" page (link found on the ULPGC homepage, page did not load). Student recommendations are an empty placeholder: none have been collected.
 
-## Known limitations
-
-- Student status is never verified. Email addresses are confirmed only when the email variables are set and the person clicks the link.
-- No push notifications or notification emails: users see updates when they open the app.
-- No moderation dashboard: reports are stored but only readable through the admin API.
-- Polling instead of websockets: fine for a class-sized pilot, not for thousands of users.
-- Spanish translation is AI-drafted and not yet reviewed by a native speaker. Text written by users (plan titles, chat) is not translated.
-- No photo uploads; avatars are initials.
-- Single server process (SQLite). Scaling up would mean Postgres.
-
 ## Comparing with the WhatsApp process (protocol, no results yet)
 
 Give each participant the same task, e.g. *"Find one person to visit a museum with on Thursday afternoon and agree where to meet."* Run it once in a WhatsApp group and once in the app (alternate the order between participants). Record:
@@ -135,11 +166,20 @@ Give each participant the same task, e.g. *"Find one person to visit a museum wi
 
 Report the real numbers, including where WhatsApp does better.
 
+## Known limitations
+
+- Student status is never verified. "Email confirmed" only means the person clicked the link.
+- Live updates use polling (every 3 to 30 seconds), fine for a pilot, not for thousands of users.
+- Single server process with SQLite. Scaling up would mean Postgres.
+- The Spanish translation was drafted with AI. Text written by users is not translated.
+
 ## Project structure
 
 ```
-server/   config.js  db.js (schema)  api.js (all endpoints + rules)  auth.js  time.js  seed.js  index.js
-shared/   catalog.js (categories, templates, languages, report reasons)
-src/      App.jsx (routing, tabs)  components.jsx  i18n.js  util.js  styles.css  screens/*.jsx
-test/     api.test.js (server)  e2e.browser.cjs (browser)
+server/   index.js  config.js  db.js (schema)  api.js (endpoints, rules, background jobs)  auth.js
+          email.js (Brevo/Resend)  push.js (Web Push)  events-import.js  images.js  seed.js  time.js
+shared/   catalog.js (categories, templates, languages, report reasons), photos.js (credits)
+src/      App.jsx  components.jsx  i18n.js  i18n.es.js  util.js  styles.css  screens/*.jsx
+test/     api.test.js (server)  *.browser.cjs (Playwright journeys)
+scripts/  check-i18n.mjs  import-events.mjs
 ```
